@@ -1,109 +1,109 @@
-[2026-12-28 23:10:55] [SYSTEM] __  __  ____ ____     ____ _ _            _
+[2026-12-28 23:12:02] [SYSTEM] __  __  ____ ____     ____ _ _            _
 |  \/  |/ ___|  _ \   / ___| (_) ___ _ __ | |_
 | |\/| | |   | |_) | | |   | | |/ _ \ '_ \| __|
 | |  | | |___|  __/  | |___| | |  __/ | | | |_
 |_|  |_|\____|_|      \____|_|_|\___|_| |_|\__|
 Model Context Protocol — Retro-Futuristic Edition
-[2026-12-28 23:10:55] [SYSTEM] Welcome to the MCP Client!
-[2026-12-28 23:10:55] [SYSTEM] Type /help for a list of commands, or /tools for available MCP tools.
-[2026-12-28 23:10:55] [SYSTEM] MCP server 'sample' connected (3 tools available).
-[2026-12-28 23:10:55] [SYSTEM] [/invalid] [unclosed
-[2026-12-28 23:10:55] [CHAT] # Title
+[2026-12-28 23:12:02] [SYSTEM] Welcome to the MCP Client!
+[2026-12-28 23:12:02] [SYSTEM] Type /help for a list of commands, or /tools for available MCP tools.
+[2026-12-28 23:12:02] [SYSTEM] MCP server 'sample' connected (3 tools available).
+[2026-12-28 23:12:02] [SYSTEM] [/invalid] [unclosed
+[2026-12-28 23:12:02] [CHAT] # Title
 
 - bullet
-[2026-12-28 23:10:55] [SYSTEM] You: echo [/bold] [link](https://example.com)
-[2026-12-28 23:10:55] [SYSTEM] ⚡ Executing MCP tool 'echo'...
-[2026-12-28 23:10:55] [CHAT] AI Assistant:
-[2026-12-28 23:10:55] [CHAT] MCP Echo returned: Echo: [/bold] [link](https://example.com)
-[2026-12-28 23:10:55] [SYSTEM] Available Commands:
-[2026-12-28 23:10:55] [SYSTEM] /quit: Stops and exits the application.
-[2026-12-28 23:10:55] [SYSTEM] /cancel: Cancels currently running background commands or AI requests.
-[2026-12-28 23:10:55] [SYSTEM] /help: Displays a list of available commands.
-[2026-12-28 23:10:55] [SYSTEM] /log: Controls session logging (Usage: /log ).
-[2026-12-28 23:10:55] [SYSTEM] /macro: Manages custom macros (Usage: /macro ).
-[2026-12-28 23:10:55] [SYSTEM] /notify: Manages notifications and keyword alerts (Usage: /notify ).
-[2026-12-28 23:10:55] [SYSTEM] /trigger: Manages event-driven triggers (Usage: /trigger ).
-[2026-12-28 23:10:55] [SYSTEM] /ticker: Manages repeating timed tasks (Usage: /ticker ).
-[2026-12-28 23:10:55] [SYSTEM] /status: Displays comprehensive client telemetry or toggles the status bar (Usage: /status [bar ]).
-[2026-12-28 23:10:55] [SYSTEM] /search: Searches past scrollback messages (Usage: /search <query> or /find <query>).
-[2026-12-28 23:10:55] [SYSTEM] /find: Searches past scrollback messages (Usage: /search <query> or /find <query>).
-[2026-12-28 23:10:55] [SYSTEM] /clear: Clears the chat log window display (Usage: /clear).
-[2026-12-28 23:10:55] [SYSTEM] /servers: Manages AI Model Context Protocol (MCP) servers (Usage: /servers [list|start <n>|stop <n>|add <n> <cmd|url> |logs <n> |toggle]).
-[2026-12-28 23:10:55] [SYSTEM] /tools: Lists available AI tools across connected MCP servers (Usage: /tools ).
-[2026-12-28 23:10:55] [SYSTEM] /call: Calls an MCP tool by name with optional JSON arguments (Usage: /call <tool_name> ).
-[2026-12-28 23:10:55] [SYSTEM] /resources: Lists available MCP resources across connected servers (Usage: /resources).
-[2026-12-28 23:10:55] [SYSTEM] /read: Reads an MCP resource by URI (Usage: /read <uri>).
-[2026-12-28 23:10:55] [SYSTEM] /prompts: Lists or retrieves MCP prompt templates (Usage: /prompts  ).
-[2026-12-28 23:10:55] [SYSTEM] /sidebar: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
-[2026-12-28 23:10:55] [SYSTEM] /explorer: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
-[2026-12-28 23:10:55] [SYSTEM] /ai: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
-[2026-12-28 23:10:55] [SYSTEM] /ask: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
-[2026-12-28 23:10:55] [SYSTEM] /llm: Configures or inspects the LLM AI assistant (Usage: /llm ).
-[2026-12-28 23:10:55] [SYSTEM] ═══ MCP Client Status ═══
-[2026-12-28 23:10:55] [SYSTEM] ● MCP Servers: 1/1 connected (3 tools, 1 resources, 1 prompts)
-[2026-12-28 23:10:55] [SYSTEM] ● LLM Assistant: mock/llama3.2 (key: not required)
-[2026-12-28 23:10:55] [SYSTEM] ● Logger: Enabled (level: full, dir: logs)
-[2026-12-28 23:10:55] [SYSTEM] ● Notifications: Enabled (sound OFF) | Watched: 0
-[2026-12-28 23:10:55] [SYSTEM] ● Macros: 1 registered
-[2026-12-28 23:10:55] [SYSTEM] ● Automation: 0 triggers, 0 active tickers
-[2026-12-28 23:10:55] [SYSTEM] ═════════════════════════
-[2026-12-28 23:10:55] [SYSTEM] Available MCP Tools (3):
-[2026-12-28 23:10:55] [SYSTEM] • echo (sample) - Echoes back the provided text message.
-[2026-12-28 23:10:55] [SYSTEM] • system_info (sample) - Returns current platform, OS, architecture, and timestamp.
-[2026-12-28 23:10:55] [SYSTEM] • math_eval (sample) - Evaluates a safe mathematical expression (e.g. '42 * 2 + 10').
-[2026-12-28 23:10:55] [SYSTEM] Type /tools <tool_name> for schema details or /call <tool_name>  to execute.
-[2026-12-28 23:10:55] [SYSTEM] Available MCP Resources (1):
-[2026-12-28 23:10:55] [SYSTEM] • Welcome Memo (memo://welcome)  (sample) - Welcome guide for Model Context Protocol in terminal
-[2026-12-28 23:10:55] [SYSTEM] Type /read <uri> to read a resource.
-[2026-12-28 23:10:55] [SYSTEM] Resource: memo://welcome
-[2026-12-28 23:10:55] [SYSTEM] mimeType: text/plain
-[2026-12-28 23:10:55] [SYSTEM] Welcome to Model Context Protocol (MCP) in your terminal client!
-[2026-12-28 23:10:55] [SYSTEM] Available MCP Prompts (1):
-[2026-12-28 23:10:55] [SYSTEM] • system_check (sample) - Template prompt to request system health check
-[2026-12-28 23:10:55] [SYSTEM] Type /prompts <name>  to inspect a prompt template.
-[2026-12-28 23:10:55] [SYSTEM] Prompt: system_check
-[2026-12-28 23:10:55] [SYSTEM] Template prompt to request system health check
-[2026-12-28 23:10:55] [SYSTEM] user: Run the system_info tool and summarize the current OS, architecture, Python version, and server time.
-[2026-12-28 23:10:55] [SYSTEM] LLM AI Assistant Status:
-[2026-12-28 23:10:55] [SYSTEM] ● Status: ENABLED
-[2026-12-28 23:10:55] [SYSTEM] ● Provider: mock
-[2026-12-28 23:10:55] [SYSTEM] ● Model: llama3.2
-[2026-12-28 23:10:55] [SYSTEM] ● Temperature: 0.7
-[2026-12-28 23:10:55] [SYSTEM] ● API Key: not required
-[2026-12-28 23:10:55] [SYSTEM] ● Endpoint: http://localhost:11434
-[2026-12-28 23:10:56] [SYSTEM] __  __  ____ ____     ____ _ _            _
+[2026-12-28 23:12:02] [SYSTEM] You: echo [/bold] [link](https://example.com)
+[2026-12-28 23:12:02] [SYSTEM] ⚡ Executing MCP tool 'echo'...
+[2026-12-28 23:12:02] [CHAT] AI Assistant:
+[2026-12-28 23:12:02] [CHAT] MCP Echo returned: Echo: [/bold] [link](https://example.com)
+[2026-12-28 23:12:02] [SYSTEM] Available Commands:
+[2026-12-28 23:12:02] [SYSTEM] /quit: Stops and exits the application.
+[2026-12-28 23:12:02] [SYSTEM] /cancel: Cancels currently running background commands or AI requests.
+[2026-12-28 23:12:02] [SYSTEM] /help: Displays a list of available commands.
+[2026-12-28 23:12:02] [SYSTEM] /log: Controls session logging (Usage: /log ).
+[2026-12-28 23:12:02] [SYSTEM] /macro: Manages custom macros (Usage: /macro ).
+[2026-12-28 23:12:02] [SYSTEM] /notify: Manages notifications and keyword alerts (Usage: /notify ).
+[2026-12-28 23:12:02] [SYSTEM] /trigger: Manages event-driven triggers (Usage: /trigger ).
+[2026-12-28 23:12:02] [SYSTEM] /ticker: Manages repeating timed tasks (Usage: /ticker ).
+[2026-12-28 23:12:02] [SYSTEM] /status: Displays comprehensive client telemetry or toggles the status bar (Usage: /status [bar ]).
+[2026-12-28 23:12:02] [SYSTEM] /search: Searches past scrollback messages (Usage: /search <query> or /find <query>).
+[2026-12-28 23:12:02] [SYSTEM] /find: Searches past scrollback messages (Usage: /search <query> or /find <query>).
+[2026-12-28 23:12:02] [SYSTEM] /clear: Clears the chat log window display (Usage: /clear).
+[2026-12-28 23:12:02] [SYSTEM] /servers: Manages AI Model Context Protocol (MCP) servers (Usage: /servers [list|start <n>|stop <n>|add <n> <cmd|url> |logs <n> |toggle]).
+[2026-12-28 23:12:02] [SYSTEM] /tools: Lists available AI tools across connected MCP servers (Usage: /tools ).
+[2026-12-28 23:12:02] [SYSTEM] /call: Calls an MCP tool by name with optional JSON arguments (Usage: /call <tool_name> ).
+[2026-12-28 23:12:02] [SYSTEM] /resources: Lists available MCP resources across connected servers (Usage: /resources).
+[2026-12-28 23:12:02] [SYSTEM] /read: Reads an MCP resource by URI (Usage: /read <uri>).
+[2026-12-28 23:12:02] [SYSTEM] /prompts: Lists or retrieves MCP prompt templates (Usage: /prompts  ).
+[2026-12-28 23:12:02] [SYSTEM] /sidebar: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
+[2026-12-28 23:12:02] [SYSTEM] /explorer: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
+[2026-12-28 23:12:02] [SYSTEM] /ai: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
+[2026-12-28 23:12:02] [SYSTEM] /ask: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
+[2026-12-28 23:12:02] [SYSTEM] /llm: Configures or inspects the LLM AI assistant (Usage: /llm ).
+[2026-12-28 23:12:02] [SYSTEM] ═══ MCP Client Status ═══
+[2026-12-28 23:12:02] [SYSTEM] ● MCP Servers: 1/1 connected (3 tools, 1 resources, 1 prompts)
+[2026-12-28 23:12:02] [SYSTEM] ● LLM Assistant: mock/llama3.2 (key: not required)
+[2026-12-28 23:12:02] [SYSTEM] ● Logger: Enabled (level: full, dir: logs)
+[2026-12-28 23:12:02] [SYSTEM] ● Notifications: Enabled (sound OFF) | Watched: 0
+[2026-12-28 23:12:02] [SYSTEM] ● Macros: 1 registered
+[2026-12-28 23:12:02] [SYSTEM] ● Automation: 0 triggers, 0 active tickers
+[2026-12-28 23:12:02] [SYSTEM] ═════════════════════════
+[2026-12-28 23:12:02] [SYSTEM] Available MCP Tools (3):
+[2026-12-28 23:12:02] [SYSTEM] • echo (sample) - Echoes back the provided text message.
+[2026-12-28 23:12:02] [SYSTEM] • system_info (sample) - Returns current platform, OS, architecture, and timestamp.
+[2026-12-28 23:12:02] [SYSTEM] • math_eval (sample) - Evaluates a safe mathematical expression (e.g. '42 * 2 + 10').
+[2026-12-28 23:12:02] [SYSTEM] Type /tools <tool_name> for schema details or /call <tool_name>  to execute.
+[2026-12-28 23:12:02] [SYSTEM] Available MCP Resources (1):
+[2026-12-28 23:12:02] [SYSTEM] • Welcome Memo (memo://welcome)  (sample) - Welcome guide for Model Context Protocol in terminal
+[2026-12-28 23:12:02] [SYSTEM] Type /read <uri> to read a resource.
+[2026-12-28 23:12:02] [SYSTEM] Resource: memo://welcome
+[2026-12-28 23:12:02] [SYSTEM] mimeType: text/plain
+[2026-12-28 23:12:02] [SYSTEM] Welcome to Model Context Protocol (MCP) in your terminal client!
+[2026-12-28 23:12:02] [SYSTEM] Available MCP Prompts (1):
+[2026-12-28 23:12:02] [SYSTEM] • system_check (sample) - Template prompt to request system health check
+[2026-12-28 23:12:02] [SYSTEM] Type /prompts <name>  to inspect a prompt template.
+[2026-12-28 23:12:02] [SYSTEM] Prompt: system_check
+[2026-12-28 23:12:02] [SYSTEM] Template prompt to request system health check
+[2026-12-28 23:12:02] [SYSTEM] user: Run the system_info tool and summarize the current OS, architecture, Python version, and server time.
+[2026-12-28 23:12:02] [SYSTEM] LLM AI Assistant Status:
+[2026-12-28 23:12:02] [SYSTEM] ● Status: ENABLED
+[2026-12-28 23:12:02] [SYSTEM] ● Provider: mock
+[2026-12-28 23:12:02] [SYSTEM] ● Model: llama3.2
+[2026-12-28 23:12:02] [SYSTEM] ● Temperature: 0.7
+[2026-12-28 23:12:02] [SYSTEM] ● API Key: not required
+[2026-12-28 23:12:02] [SYSTEM] ● Endpoint: http://localhost:11434
+[2026-12-28 23:12:02] [SYSTEM] __  __  ____ ____     ____ _ _            _
 |  \/  |/ ___|  _ \   / ___| (_) ___ _ __ | |_
 | |\/| | |   | |_) | | |   | | |/ _ \ '_ \| __|
 | |  | | |___|  __/  | |___| | |  __/ | | | |_
 |_|  |_|\____|_|      \____|_|_|\___|_| |_|\__|
 Model Context Protocol — Retro-Futuristic Edition
-[2026-12-28 23:10:56] [SYSTEM] Welcome to the MCP Client!
-[2026-12-28 23:10:56] [SYSTEM] Type /help for a list of commands, or /tools for available MCP tools.
-[2026-12-28 23:10:56] [SYSTEM] You: slow prompt
-[2026-12-28 23:10:56] [SYSTEM] MCP server 'sample' connected (3 tools available).
-[2026-12-28 23:10:56] [SYSTEM] Available Commands:
-[2026-12-28 23:10:56] [SYSTEM] /quit: Stops and exits the application.
-[2026-12-28 23:10:56] [SYSTEM] /cancel: Cancels currently running background commands or AI requests.
-[2026-12-28 23:10:56] [SYSTEM] /help: Displays a list of available commands.
-[2026-12-28 23:10:56] [SYSTEM] /log: Controls session logging (Usage: /log ).
-[2026-12-28 23:10:56] [SYSTEM] /macro: Manages custom macros (Usage: /macro ).
-[2026-12-28 23:10:56] [SYSTEM] /notify: Manages notifications and keyword alerts (Usage: /notify ).
-[2026-12-28 23:10:56] [SYSTEM] /trigger: Manages event-driven triggers (Usage: /trigger ).
-[2026-12-28 23:10:56] [SYSTEM] /ticker: Manages repeating timed tasks (Usage: /ticker ).
-[2026-12-28 23:10:56] [SYSTEM] /status: Displays comprehensive client telemetry or toggles the status bar (Usage: /status [bar ]).
-[2026-12-28 23:10:56] [SYSTEM] /search: Searches past scrollback messages (Usage: /search <query> or /find <query>).
-[2026-12-28 23:10:56] [SYSTEM] /find: Searches past scrollback messages (Usage: /search <query> or /find <query>).
-[2026-12-28 23:10:56] [SYSTEM] /clear: Clears the chat log window display (Usage: /clear).
-[2026-12-28 23:10:56] [SYSTEM] /servers: Manages AI Model Context Protocol (MCP) servers (Usage: /servers [list|start <n>|stop <n>|add <n> <cmd|url> |logs <n> |toggle]).
-[2026-12-28 23:10:56] [SYSTEM] /tools: Lists available AI tools across connected MCP servers (Usage: /tools ).
-[2026-12-28 23:10:56] [SYSTEM] /call: Calls an MCP tool by name with optional JSON arguments (Usage: /call <tool_name> ).
-[2026-12-28 23:10:56] [SYSTEM] /resources: Lists available MCP resources across connected servers (Usage: /resources).
-[2026-12-28 23:10:56] [SYSTEM] /read: Reads an MCP resource by URI (Usage: /read <uri>).
-[2026-12-28 23:10:56] [SYSTEM] /prompts: Lists or retrieves MCP prompt templates (Usage: /prompts  ).
-[2026-12-28 23:10:56] [SYSTEM] /sidebar: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
-[2026-12-28 23:10:56] [SYSTEM] /explorer: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
-[2026-12-28 23:10:56] [SYSTEM] /ai: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
-[2026-12-28 23:10:56] [SYSTEM] /ask: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
-[2026-12-28 23:10:56] [SYSTEM] /llm: Configures or inspects the LLM AI assistant (Usage: /llm ).
-[2026-12-28 23:10:56] [SYSTEM] Cancelling 1 active command(s)...
-[2026-12-28 23:10:56] [SYSTEM] Active command cancelled.
+[2026-12-28 23:12:02] [SYSTEM] Welcome to the MCP Client!
+[2026-12-28 23:12:02] [SYSTEM] Type /help for a list of commands, or /tools for available MCP tools.
+[2026-12-28 23:12:02] [SYSTEM] You: slow prompt
+[2026-12-28 23:12:02] [SYSTEM] MCP server 'sample' connected (3 tools available).
+[2026-12-28 23:12:02] [SYSTEM] Available Commands:
+[2026-12-28 23:12:02] [SYSTEM] /quit: Stops and exits the application.
+[2026-12-28 23:12:02] [SYSTEM] /cancel: Cancels currently running background commands or AI requests.
+[2026-12-28 23:12:02] [SYSTEM] /help: Displays a list of available commands.
+[2026-12-28 23:12:02] [SYSTEM] /log: Controls session logging (Usage: /log ).
+[2026-12-28 23:12:02] [SYSTEM] /macro: Manages custom macros (Usage: /macro ).
+[2026-12-28 23:12:02] [SYSTEM] /notify: Manages notifications and keyword alerts (Usage: /notify ).
+[2026-12-28 23:12:02] [SYSTEM] /trigger: Manages event-driven triggers (Usage: /trigger ).
+[2026-12-28 23:12:02] [SYSTEM] /ticker: Manages repeating timed tasks (Usage: /ticker ).
+[2026-12-28 23:12:02] [SYSTEM] /status: Displays comprehensive client telemetry or toggles the status bar (Usage: /status [bar ]).
+[2026-12-28 23:12:02] [SYSTEM] /search: Searches past scrollback messages (Usage: /search <query> or /find <query>).
+[2026-12-28 23:12:02] [SYSTEM] /find: Searches past scrollback messages (Usage: /search <query> or /find <query>).
+[2026-12-28 23:12:02] [SYSTEM] /clear: Clears the chat log window display (Usage: /clear).
+[2026-12-28 23:12:02] [SYSTEM] /servers: Manages AI Model Context Protocol (MCP) servers (Usage: /servers [list|start <n>|stop <n>|add <n> <cmd|url> |logs <n> |toggle]).
+[2026-12-28 23:12:02] [SYSTEM] /tools: Lists available AI tools across connected MCP servers (Usage: /tools ).
+[2026-12-28 23:12:02] [SYSTEM] /call: Calls an MCP tool by name with optional JSON arguments (Usage: /call <tool_name> ).
+[2026-12-28 23:12:02] [SYSTEM] /resources: Lists available MCP resources across connected servers (Usage: /resources).
+[2026-12-28 23:12:02] [SYSTEM] /read: Reads an MCP resource by URI (Usage: /read <uri>).
+[2026-12-28 23:12:02] [SYSTEM] /prompts: Lists or retrieves MCP prompt templates (Usage: /prompts  ).
+[2026-12-28 23:12:02] [SYSTEM] /sidebar: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
+[2026-12-28 23:12:02] [SYSTEM] /explorer: Toggles or refreshes the MCP Server & Tool Explorer sidebar (Usage: /sidebar ).
+[2026-12-28 23:12:02] [SYSTEM] /ai: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
+[2026-12-28 23:12:02] [SYSTEM] /ask: Prompts the AI model to answer queries and invoke connected MCP tools (Usage: /ai <prompt>).
+[2026-12-28 23:12:02] [SYSTEM] /llm: Configures or inspects the LLM AI assistant (Usage: /llm ).
+[2026-12-28 23:12:02] [SYSTEM] Cancelling 1 active command(s)...
+[2026-12-28 23:12:02] [SYSTEM] Active command cancelled.
