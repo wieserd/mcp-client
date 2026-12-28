@@ -83,6 +83,7 @@ async def run_ai_prompt(app: App, prompt: str) -> None:
             prompt,
             on_status=on_status,
             on_chunk=stream.feed if use_streaming else None,
+            on_approve=getattr(app, "request_tool_approval", None),
         )
         stream.close()
         if not stream.emitted_any:

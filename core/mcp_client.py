@@ -3,7 +3,8 @@
 from __future__ import annotations
 import asyncio
 from collections import deque
-from typing import Any
+from pathlib import Path
+from typing import Any, Awaitable, Callable
 
 from core.mcp_transport import (
     DEFAULT_STREAM_LIMIT,
@@ -29,6 +30,12 @@ class MCPClientSession:
         url: str | None = None,
         headers: dict[str, str] | None = None,
         http_client: Any = None,
+        roots: list[dict[str, str]] | None = None,
+        on_progress: Callable[[str, dict[str, Any]], None] | None = None,
+        on_log: Callable[[str, dict[str, Any]], None] | None = None,
+        on_elicitation: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+        on_sampling: Callable[[str, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
+        oauth_manager: Any = None,
     ):
         self.name = name
         self.command = command
@@ -38,6 +45,7 @@ class MCPClientSession:
         self.stream_limit = stream_limit
         self.url = url or ""
         self.headers = headers or {}
+        self.oauth_manager = oauth_manager
 
         normalized = (transport or "stdio").lower().replace("-", "_")
         if url and normalized == "stdio":
@@ -57,6 +65,11 @@ class MCPClientSession:
         self.prompts: list[dict[str, Any]] = []
         self.status: str = "stopped"  # stopped, connecting, connected, error
         self.last_error: str | None = None
+        self.roots: list[dict[str, str]] = list(roots) if roots else []
+        self.on_progress = on_progress
+        self.on_log = on_log
+        self.on_elicitation = on_elicitation
+        self.on_sampling = on_sampling
 
     def _create_transport(self, http_client: Any = None) -> MCPTransport:
         if self.transport_type in ("http", "streamable_http"):
@@ -65,6 +78,7 @@ class MCPClientSession:
                 url=self.url,
                 headers=self.headers,
                 http_client=http_client,
+                oauth_manager=self.oauth_manager,
             )
         if self.transport_type == "sse":
             return SSEMCPTransport(
@@ -137,9 +151,14 @@ class MCPClientSession:
 
         try:
             # Send MCP 'initialize' handshake request (Anthropic MCP standard)
+            capabilities: dict[str, Any] = {
+                "roots": {"listChanged": True},
+            }
+            if self.on_sampling is not None:
+                capabilities["sampling"] = {}
             init_params = {
                 "protocolVersion": "2024-11-05",
-                "capabilities": {},
+                "capabilities": capabilities,
                 "clientInfo": {
                     "name": "mcp-terminal-client",
                     "version": "1.0.0",
@@ -318,6 +337,12 @@ class MCPClientSession:
         """Reads an MCP resource by URI."""
         return await self.send_request("resources/read", {"uri": uri})
 
+    async def set_roots(self, roots: list[dict[str, str]]) -> None:
+        """Updates declared workspace roots and notifies connected servers."""
+        self.roots = list(roots)
+        if self.status == "connected" and self._transport.is_running():
+            await self.send_notification("notifications/roots/list_changed")
+
     async def get_prompt(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         """Gets a prompt template from the server."""
         return await self.send_request("prompts/get", {"name": name, "arguments": arguments or {}})
@@ -349,6 +374,26 @@ class MCPClientSession:
             req_id = data["id"]
             if method == "ping":
                 await self.send_response(req_id, result={})
+            elif method == "roots/list":
+                await self.send_response(req_id, result={"roots": list(self.roots)})
+            elif method == "elicitation/create":
+                if self.on_elicitation:
+                    res = await self.on_elicitation(self.name, data.get("params") or {})
+                    await self.send_response(req_id, result=res)
+                else:
+                    await self.send_response(req_id, result={"action": "decline"})
+            elif method == "sampling/createMessage":
+                if self.on_sampling:
+                    try:
+                        res = await self.on_sampling(self.name, data.get("params") or {})
+                        await self.send_response(req_id, result=res)
+                    except Exception as e:
+                        await self.send_response(req_id, error={"code": -32000, "message": str(e)})
+                else:
+                    await self.send_response(
+                        req_id,
+                        error={"code": -32601, "message": "Sampling is disabled on this client."},
+                    )
             else:
                 await self.send_response(
                     req_id,
@@ -363,3 +408,7 @@ class MCPClientSession:
             asyncio.create_task(self.refresh_resources())
         elif method == "notifications/prompts/list_changed":
             asyncio.create_task(self.refresh_prompts())
+        elif method == "notifications/progress" and self.on_progress:
+            self.on_progress(self.name, data.get("params") or {})
+        elif method == "notifications/message" and self.on_log:
+            self.on_log(self.name, data.get("params") or {})

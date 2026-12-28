@@ -7,11 +7,55 @@ from typing import Any
 from core.mcp_client import MCPClientSession
 
 
+def _normalize_root(path_or_uri: str) -> dict[str, str]:
+    raw = path_or_uri.strip()
+    if raw.startswith("file://"):
+        name = Path(raw[7:]).name or raw
+        return {"uri": raw, "name": name}
+    resolved = Path(raw).expanduser().resolve()
+    return {"uri": resolved.as_uri(), "name": resolved.name or str(resolved)}
+
+
 class MCPServerManager:
     """Manages lifecycle and tool routing across multiple MCP servers."""
 
-    def __init__(self):
+    def __init__(
+        self,
+        roots: list[str] | None = None,
+        on_progress: Any = None,
+        on_log: Any = None,
+        on_elicitation: Any = None,
+        on_sampling: Any = None,
+    ):
         self.servers: dict[str, MCPClientSession] = {}
+        self.roots: list[dict[str, str]] = [_normalize_root(r) for r in (roots or []) if str(r).strip()]
+        self.on_progress = on_progress
+        self.on_log = on_log
+        self.on_elicitation = on_elicitation
+        self.on_sampling = on_sampling
+
+    def list_roots(self) -> list[dict[str, str]]:
+        return list(self.roots)
+
+    async def set_roots(self, roots: list[dict[str, str]]) -> None:
+        self.roots = list(roots)
+        await asyncio.gather(*(s.set_roots(self.roots) for s in self.servers.values()), return_exceptions=True)
+
+    async def add_root(self, path_or_uri: str) -> dict[str, str]:
+        entry = _normalize_root(path_or_uri)
+        if not any(r["uri"] == entry["uri"] for r in self.roots):
+            self.roots.append(entry)
+            await asyncio.gather(*(s.set_roots(self.roots) for s in self.servers.values()), return_exceptions=True)
+        return entry
+
+    async def remove_root(self, path_or_uri: str) -> bool:
+        target = _normalize_root(path_or_uri)["uri"]
+        new_roots = [r for r in self.roots if r["uri"] != target]
+        if len(new_roots) == len(self.roots):
+            return False
+        self.roots = new_roots
+        await asyncio.gather(*(s.set_roots(self.roots) for s in self.servers.values()), return_exceptions=True)
+        return True
 
     def register_server(
         self,
@@ -24,6 +68,7 @@ class MCPServerManager:
         url: str | None = None,
         headers: dict[str, str] | None = None,
         http_client: Any = None,
+        oauth_manager: Any = None,
     ) -> MCPClientSession:
         """Registers a server definition without immediately starting it."""
         if cwd is None:
@@ -38,6 +83,12 @@ class MCPServerManager:
             url=url,
             headers=headers,
             http_client=http_client,
+            roots=self.roots,
+            on_progress=self.on_progress,
+            on_log=self.on_log,
+            on_elicitation=self.on_elicitation,
+            on_sampling=self.on_sampling,
+            oauth_manager=oauth_manager,
         )
         self.servers[name] = session
         return session

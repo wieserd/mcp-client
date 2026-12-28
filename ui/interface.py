@@ -61,7 +61,11 @@ class MCPApp(App):
 
         self.notifications = NotificationManager(app=self)
         self.scripts = ScriptManager(app=self)
-        self.server_manager = MCPServerManager()
+        self.server_manager = MCPServerManager(
+            roots=getattr(config, "roots", None),
+            on_progress=self._on_mcp_progress,
+            on_log=self._on_mcp_log,
+        )
         mcp_servers = getattr(config, "mcp_servers", {})
         if isinstance(mcp_servers, dict):
             for s_name, s_def in mcp_servers.items():
@@ -82,7 +86,18 @@ class MCPApp(App):
             from config.loader import LLMConfig
             llm_cfg = LLMConfig()
         self.llm_agent = AIToolAgent(config=llm_cfg, server_manager=self.server_manager)
+        if getattr(llm_cfg, "sampling_enabled", False):
+            from core.sampling import SamplingController
+            self.sampling = SamplingController(
+                self.llm_agent,
+                max_tokens=getattr(llm_cfg, "sampling_max_tokens", 1024),
+                rate_limit_per_min=getattr(llm_cfg, "sampling_rate_limit_per_min", 10),
+            )
+            self.server_manager.on_sampling = self.sampling.handle_create_message
+            for sess in self.server_manager.servers.values():
+                sess.on_sampling = self.sampling.handle_create_message
         self._shutdown_done: bool = False
+        self._pending_approval: asyncio.Future[bool] | None = None
 
     def compose(self) -> ComposeResult:
         """Create child widgets for the app."""
@@ -94,6 +109,25 @@ class MCPApp(App):
         yield StatusBar(id="status_bar")
         yield HistoryInput(placeholder="Enter command or message...", id="input_bar")
         yield Footer()
+
+    def _on_mcp_progress(self, server_name: str, params: dict) -> None:
+        """Displays streaming progress notifications from MCP servers."""
+        if not hasattr(self, "renderer"):
+            return
+        prog = params.get("progress")
+        total = params.get("total")
+        msg = params.get("message", "")
+        ratio = f"{prog}/{total}" if total is not None else f"{prog}"
+        suffix = f" — {escape(str(msg))}" if msg else ""
+        self.renderer.write(f"[dim cyan]⏳ [{escape(server_name)}] progress {ratio}{suffix}[/]")
+
+    def _on_mcp_log(self, server_name: str, params: dict) -> None:
+        """Displays structured server log notifications (notifications/message)."""
+        if not hasattr(self, "renderer"):
+            return
+        level = str(params.get("level", "info")).upper()
+        data = escape(str(params.get("data", "")))
+        self.renderer.write(f"[dim][{escape(server_name)}:{escape(level)}] {data}[/]")
 
     def _update_subtitle(self) -> None:
         """Updates the header subtitle with live MCP and LLM telemetry."""
@@ -225,6 +259,29 @@ class MCPApp(App):
         except Exception:
             pass
 
+    async def request_tool_approval(self, tool_name: str, args: dict) -> bool:
+        """Prompts the user for HITL confirmation before running a protected/destructive tool."""
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[bool] = loop.create_future()
+        self._pending_approval = fut
+        self.renderer.write_warning(
+            f"Approval required to run tool '{escape(tool_name)}' with args: {escape(str(args))}. "
+            "Type /approve to allow or /deny to block."
+        )
+        try:
+            return await fut
+        finally:
+            if self._pending_approval is fut:
+                self._pending_approval = None
+
+    def resolve_tool_approval(self, approved: bool) -> bool:
+        """Resolves a pending HITL approval prompt, returning True if one was active."""
+        fut = self._pending_approval
+        if fut and not fut.done():
+            fut.set_result(approved)
+            return True
+        return False
+
     def cancel_active_commands(self) -> int:
         """Cancels any currently running command/LLM workers and returns the count cancelled."""
         cancelled = 0
@@ -261,7 +318,21 @@ class MCPApp(App):
         if not stripped:
             return
 
-        if stripped.lower() == "/cancel":
+        lower = stripped.lower()
+        if lower == "/approve":
+            if self.resolve_tool_approval(True):
+                self.renderer.write_success("Tool execution approved.")
+            else:
+                self.renderer.write_info("No pending tool approval request.")
+            return
+        if lower == "/deny":
+            if self.resolve_tool_approval(False):
+                self.renderer.write_warning("Tool execution denied.")
+            else:
+                self.renderer.write_info("No pending tool approval request.")
+            return
+        if lower == "/cancel":
+            self.resolve_tool_approval(False)
             count = self.cancel_active_commands()
             if count:
                 self.renderer.write_warning(f"Cancelling {count} active command(s)...")

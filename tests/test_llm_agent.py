@@ -36,7 +36,7 @@ def test_ollama_streaming_temperature_tool_name_and_rollback():
 
         client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
         agent = AIToolAgent(
-            LLMConfig(provider="ollama", temperature=0.25, system_prompt="Be terse"),
+            LLMConfig(provider="ollama", temperature=0.25, system_prompt="Be terse", max_retries=0),
             mgr,
             http_client=client,
         )
@@ -153,6 +153,86 @@ def test_anthropic_sse_tool_loop_and_extract_tool_text(monkeypatch):
             "content": [{"type": "image", "mimeType": "image/png", "data": "AAAA"}],
         })
         assert err_img.startswith("[Tool Error]") and "image/png" in err_img
+
+        await client.aclose()
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_tool_payload_capping_and_transient_retry():
+    async def run():
+        mgr = MCPServerManager()
+        mgr.register_server("sample", "python3", ["-u", "assets/sample_server.py"], cwd=str(REPO_ROOT))
+        assert await mgr.start_server("sample")
+        attempts = [0]
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            attempts[0] += 1
+            if attempts[0] == 1:
+                return httpx.Response(503, text="service unavailable")
+            if attempts[0] == 2:
+                return httpx.Response(200, json={"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "echo", "arguments": {"message": "X" * 500}}}]}})
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "ok"}})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        agent = AIToolAgent(
+            LLMConfig(provider="ollama", max_tool_output_chars=100, max_retries=2),
+            mgr,
+            http_client=client,
+        )
+        reply = await agent.process_user_message("echo lots")
+        assert reply == "ok"
+        assert attempts[0] == 3
+        tool_msg = next(m for m in agent.conversation_history if m.get("role") == "tool")
+        assert "[truncated " in tool_msg["content"]
+        await client.aclose()
+        await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_hitl_tool_approval_gates():
+    async def run():
+        mgr = MCPServerManager()
+        mgr.register_server("sample", "python3", ["-u", "assets/sample_server.py"], cwd=str(REPO_ROOT))
+        assert await mgr.start_server("sample")
+        # Mark math_eval with destructiveHint annotation
+        s = mgr.get_server("sample")
+        for t in s.tools:
+            if t["name"] == "math_eval":
+                t["annotations"] = {"destructiveHint": True}
+
+        step = [0]
+
+        def handler(req: httpx.Request) -> httpx.Response:
+            step[0] += 1
+            if step[0] == 1:
+                return httpx.Response(200, json={"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "math_eval", "arguments": {"expression": "2+2"}}}]}})
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "done"}})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        agent = AIToolAgent(LLMConfig(provider="ollama", protected_tools=["echo"]), mgr, http_client=client)
+
+        # 1. No callback -> denied
+        await agent.process_user_message("run math")
+        assert "approval required" in agent.conversation_history[-2]["content"].lower()
+
+        # 2. Denied callback -> denied by user
+        step[0] = 0
+        agent.conversation_history.clear()
+        async def deny(name, args):
+            return False
+        await agent.process_user_message("run math", on_approve=deny)
+        assert "denied by user" in agent.conversation_history[-2]["content"].lower()
+
+        # 3. Approved callback -> executes normally
+        step[0] = 0
+        agent.conversation_history.clear()
+        async def approve(name, args):
+            return name == "math_eval"
+        await agent.process_user_message("run math", on_approve=approve)
+        assert agent.conversation_history[-2]["content"] == "4"
 
         await client.aclose()
         await mgr.stop_all()

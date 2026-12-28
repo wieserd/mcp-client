@@ -147,7 +147,7 @@ for line in sys.stdin:
             await s.send_request("trigger_events")
             await asyncio.sleep(0.2)
             state = await s.send_request("check_state")
-            assert state["caps_seen"] == {}
+            assert state["caps_seen"] == {"roots": {"listChanged": True}}
             assert state["ping_ok"] is True
             assert sorted(t["name"] for t in s.tools) == ["t1", "t2", "t3"]
         finally:
@@ -223,5 +223,185 @@ def test_server_manager_collision_disambiguation():
             assert r2["content"][0]["text"] == "Echo: yo"
         finally:
             await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_mcp_roots_list_and_list_changed(tmp_path: Path):
+    server_code = """
+import json, sys
+
+roots_seen = None
+roots_changed = False
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    m = msg.get("method")
+    rid = msg.get("id")
+    if m == "initialize":
+        send({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"r","version":"1"}}})
+    elif m in ("tools/list","resources/list","prompts/list"):
+        k = m.split("/")[0]
+        send({"jsonrpc":"2.0","id":rid,"result":{k:[]}})
+    elif m == "ask_roots":
+        send({"jsonrpc":"2.0","id":"srv-roots","method":"roots/list"})
+        send({"jsonrpc":"2.0","id":rid,"result":{"ok":True}})
+    elif rid == "srv-roots":
+        roots_seen = msg.get("result", {}).get("roots", [])
+    elif m == "notifications/roots/list_changed":
+        roots_changed = True
+    elif m == "state":
+        send({"jsonrpc":"2.0","id":rid,"result":{"roots_seen":roots_seen,"roots_changed":roots_changed}})
+"""
+
+    async def run():
+        mgr = MCPServerManager(roots=[str(tmp_path)])
+        s = mgr.register_server("r", "python3", ["-u", "-c", server_code], cwd=str(REPO_ROOT))
+        assert await s.start()
+        try:
+            await s.send_request("ask_roots")
+            await asyncio.sleep(0.1)
+            new_dir = tmp_path / "sub"
+            new_dir.mkdir()
+            await mgr.add_root(str(new_dir))
+            await asyncio.sleep(0.1)
+            st = await s.send_request("state")
+            assert len(st["roots_seen"]) == 1
+            assert st["roots_seen"][0]["uri"] == tmp_path.resolve().as_uri()
+            assert st["roots_changed"] is True
+        finally:
+            await mgr.stop_all()
+
+    asyncio.run(run())
+
+
+def test_progress_log_and_elicitation_callbacks():
+    server_code = """
+import json, sys
+
+elicit_res = None
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    m = msg.get("method")
+    rid = msg.get("id")
+    if m == "initialize":
+        send({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"ev","version":"1"}}})
+    elif m in ("tools/list","resources/list","prompts/list"):
+        k = m.split("/")[0]
+        send({"jsonrpc":"2.0","id":rid,"result":{k:[]}})
+    elif m == "emit_events":
+        send({"jsonrpc":"2.0","method":"notifications/progress","params":{"progress":1,"total":2,"message":"halfway"}})
+        send({"jsonrpc":"2.0","method":"notifications/message","params":{"level":"warning","data":"disk low"}})
+        send({"jsonrpc":"2.0","id":"el-1","method":"elicitation/create","params":{"message":"Confirm?"}})
+        send({"jsonrpc":"2.0","id":rid,"result":{"ok":True}})
+    elif rid == "el-1":
+        elicit_res = msg.get("result")
+    elif m == "state":
+        send({"jsonrpc":"2.0","id":rid,"result":{"elicit_res":elicit_res}})
+"""
+
+    async def run():
+        progress_events = []
+        log_events = []
+
+        # 1. Default elicitation declines cleanly
+        s = MCPClientSession(
+            "ev",
+            "python3",
+            ["-u", "-c", server_code],
+            cwd=str(REPO_ROOT),
+            on_progress=lambda n, p: progress_events.append((n, p)),
+            on_log=lambda n, p: log_events.append((n, p)),
+        )
+        assert await s.start()
+        await s.send_request("emit_events")
+        await asyncio.sleep(0.1)
+        st = await s.send_request("state")
+        assert st["elicit_res"] == {"action": "decline"}
+        assert progress_events and progress_events[0][1]["message"] == "halfway"
+        assert log_events and log_events[0][1]["data"] == "disk low"
+        await s.stop()
+
+        # 2. Custom elicitation handler returns accept
+        async def handle_elicit(name, params):
+            return {"action": "accept", "content": {"confirmed": True}}
+
+        s2 = MCPClientSession(
+            "ev2",
+            "python3",
+            ["-u", "-c", server_code],
+            cwd=str(REPO_ROOT),
+            on_elicitation=handle_elicit,
+        )
+        assert await s2.start()
+        await s2.send_request("emit_events")
+        await asyncio.sleep(0.1)
+        st2 = await s2.send_request("state")
+        assert st2["elicit_res"] == {"action": "accept", "content": {"confirmed": True}}
+        await s2.stop()
+
+    asyncio.run(run())
+
+
+def test_sampling_controller_and_rate_limit():
+    from config.loader import LLMConfig
+    from core.llm_agent import AIToolAgent
+    from core.sampling import SamplingController
+
+    server_code = """
+import json, sys
+
+results = []
+caps_seen = None
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    msg = json.loads(line)
+    m = msg.get("method")
+    rid = msg.get("id")
+    if m == "initialize":
+        caps_seen = msg.get("params", {}).get("capabilities")
+        send({"jsonrpc":"2.0","id":rid,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"sp","version":"1"}}})
+    elif m in ("tools/list","resources/list","prompts/list"):
+        k = m.split("/")[0]
+        send({"jsonrpc":"2.0","id":rid,"result":{k:[]}})
+    elif m == "sample_twice":
+        send({"jsonrpc":"2.0","id":"s1","method":"sampling/createMessage","params":{"messages":[{"role":"user","content":{"type":"text","text":"hello"}}],"maxTokens":20}})
+        send({"jsonrpc":"2.0","id":"s2","method":"sampling/createMessage","params":{"messages":[{"role":"user","content":{"type":"text","text":"again"}}],"maxTokens":20}})
+        send({"jsonrpc":"2.0","id":rid,"result":{"ok":True}})
+    elif rid in ("s1", "s2"):
+        results.append(msg)
+    elif m == "state":
+        send({"jsonrpc":"2.0","id":rid,"result":{"caps_seen":caps_seen,"results":results}})
+"""
+
+    async def run():
+        mgr = MCPServerManager()
+        agent = AIToolAgent(LLMConfig(provider="mock"), mgr)
+        ctrl = SamplingController(agent, max_tokens=20, rate_limit_per_min=1)
+        s = MCPClientSession("sp", "python3", ["-u", "-c", server_code], cwd=str(REPO_ROOT), on_sampling=ctrl.handle_create_message)
+        assert await s.start()
+        try:
+            await s.send_request("sample_twice")
+            await asyncio.sleep(0.2)
+            st = await s.send_request("state")
+            assert "sampling" in st["caps_seen"]
+            assert len(st["results"]) == 2
+            assert any("result" in r for r in st["results"])
+            assert any(r.get("error", {}).get("code") == -32000 for r in st["results"])
+        finally:
+            await s.stop()
 
     asyncio.run(run())

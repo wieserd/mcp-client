@@ -95,7 +95,7 @@ def test_tui_non_blocking_worker_and_cancel():
         started = asyncio.Event()
         cancelled = asyncio.Event()
 
-        async def slow_llm(prompt, on_status=None, on_chunk=None):
+        async def slow_llm(prompt, on_status=None, on_chunk=None, on_approve=None):
             started.set()
             try:
                 await asyncio.sleep(5)

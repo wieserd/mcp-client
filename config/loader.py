@@ -42,6 +42,7 @@ class MCPServerDefinition(_DictAccessMixin):
     transport: str = "stdio"  # stdio, http (streamable_http), or sse
     url: str = ""
     headers: dict[str, str] = field(default_factory=dict)
+    oauth: dict[str, Any] | None = None
 
 
 @dataclass
@@ -57,6 +58,13 @@ class LLMConfig(_DictAccessMixin):
     temperature: float = 0.7
     max_tool_iterations: int = 8
     max_history_messages: int = 40
+    max_tool_output_chars: int = 16000
+    max_retries: int = 2
+    require_tool_approval: bool = False
+    protected_tools: list[str] = field(default_factory=list)
+    sampling_enabled: bool = False
+    sampling_max_tokens: int = 1024
+    sampling_rate_limit_per_min: int = 10
 
 
 @dataclass
@@ -67,6 +75,7 @@ class AppConfig(_DictAccessMixin):
     macros: dict[str, str] = field(default_factory=dict)
     mcp_servers: dict[str, MCPServerDefinition] = field(default_factory=dict)
     llm: LLMConfig = field(default_factory=LLMConfig)
+    roots: list[str] = field(default_factory=list)
 
 
 def _safe_int(value: Any, default: int) -> int:
@@ -123,6 +132,7 @@ def load_config(config_path: Path | str | None = None) -> AppConfig:
                 transport=str(s_cfg.get("transport", "http" if url else "stdio")).lower(),
                 url=url,
                 headers={str(k): str(v) for k, v in s_cfg.get("headers", {}).items()} if isinstance(s_cfg.get("headers"), dict) else {},
+                oauth=dict(s_cfg["oauth"]) if isinstance(s_cfg.get("oauth"), dict) else None,
             )
 
     llm = LLMConfig(
@@ -136,7 +146,17 @@ def load_config(config_path: Path | str | None = None) -> AppConfig:
         temperature=float(llm_raw.get("temperature", 0.7)),
         max_tool_iterations=max(1, _safe_int(llm_raw.get("max_tool_iterations", 8), 8)),
         max_history_messages=max(2, _safe_int(llm_raw.get("max_history_messages", 40), 40)),
+        max_tool_output_chars=max(0, _safe_int(llm_raw.get("max_tool_output_chars", 16000), 16000)),
+        max_retries=max(0, _safe_int(llm_raw.get("max_retries", 2), 2)),
+        require_tool_approval=bool(llm_raw.get("require_tool_approval", False)),
+        protected_tools=[str(t) for t in llm_raw.get("protected_tools", [])] if isinstance(llm_raw.get("protected_tools"), list) else [],
+        sampling_enabled=bool(llm_raw.get("sampling_enabled", False)),
+        sampling_max_tokens=max(1, _safe_int(llm_raw.get("sampling_max_tokens", 1024), 1024)),
+        sampling_rate_limit_per_min=max(1, _safe_int(llm_raw.get("sampling_rate_limit_per_min", 10), 10)),
     )
+
+    roots_raw = raw_data.get("roots")
+    roots = [str(r) for r in roots_raw] if isinstance(roots_raw, list) else []
 
     return AppConfig(
         ui=ui,
@@ -144,4 +164,5 @@ def load_config(config_path: Path | str | None = None) -> AppConfig:
         macros=macros,
         mcp_servers=mcp_servers,
         llm=llm,
+        roots=roots,
     )

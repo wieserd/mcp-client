@@ -349,3 +349,38 @@ async def command_prompts(app: App, args: list[str]):
                 emit(app, f"  [bold green]{role}:[/] {escape(str(content))}")
     except Exception as e:
         emit(app, f"Failed to get prompt '{escape(prompt_name)}': {escape(str(e))}", "error")
+
+
+async def command_roots(app: App, args: list[str]):
+    """Manages declared MCP filesystem roots (Usage: /roots [list|add <path>|del <path>])."""
+    mgr = getattr(app, "server_manager", None)
+    if not mgr:
+        emit(app, "MCP Server Manager is not available.", "error")
+        return
+
+    subcmd = args[0].lower() if args else "list"
+    if subcmd in ("list", "show"):
+        roots = mgr.list_roots()
+        if not roots:
+            emit(app, "No MCP roots configured. Add one with /roots add <path>.", "warning")
+            return
+        emit(app, f"[bold cyan]Declared MCP Roots ({len(roots)}):[/]")
+        for r in roots:
+            emit(app, f"  • [bold white]{escape(r['name'])}[/] — [dim]{escape(r['uri'])}[/dim]")
+    elif subcmd in ("add", "set"):
+        if len(args) < 2:
+            emit(app, "Usage: /roots add <path_or_file_uri>", "error")
+            return
+        entry = await mgr.add_root(" ".join(args[1:]))
+        emit(app, f"Added MCP root [bold green]{escape(entry['uri'])}[/].", "success")
+    elif subcmd in ("del", "delete", "remove"):
+        if len(args) < 2:
+            emit(app, "Usage: /roots del <path_or_file_uri>", "error")
+            return
+        target = " ".join(args[1:])
+        if await mgr.remove_root(target):
+            emit(app, f"Removed MCP root [yellow]{escape(target)}[/].", "success")
+        else:
+            emit(app, f"Root '{escape(target)}' not found.", "warning")
+    else:
+        emit(app, f"Unknown /roots option: '{escape(subcmd)}'. Usage: /roots [list|add <path>|del <path>]", "error")

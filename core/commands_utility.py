@@ -25,6 +25,24 @@ async def command_cancel(app: App, args: list[str]):
         emit(app, "No active commands to cancel.", "info")
 
 
+async def command_approve(app: App, args: list[str]):
+    """Approves a pending human-in-the-loop tool execution request."""
+    resolver = getattr(app, "resolve_tool_approval", None)
+    if resolver and resolver(True):
+        emit(app, "Tool execution approved.", "success")
+    else:
+        emit(app, "No pending tool approval request.", "info")
+
+
+async def command_deny(app: App, args: list[str]):
+    """Denies a pending human-in-the-loop tool execution request."""
+    resolver = getattr(app, "resolve_tool_approval", None)
+    if resolver and resolver(False):
+        emit(app, "Tool execution denied.", "warning")
+    else:
+        emit(app, "No pending tool approval request.", "info")
+
+
 async def command_help(app: App, args: list[str]):
     """Displays a list of available commands."""
     from core.commands import COMMAND_REGISTRY

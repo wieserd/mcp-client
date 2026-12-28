@@ -251,6 +251,7 @@ class StreamableHTTPMCPTransport(MCPTransport):
         headers: dict[str, str] | None = None,
         http_client: httpx.AsyncClient | None = None,
         timeout: float = 30.0,
+        oauth_manager: Any = None,
     ):
         self.name = name
         self.url = url
@@ -258,6 +259,7 @@ class StreamableHTTPMCPTransport(MCPTransport):
         self._external_client = http_client is not None
         self._client = http_client
         self.timeout = timeout
+        self.oauth_manager = oauth_manager
         self.session_id: str | None = None
         self._started: bool = False
         self._on_message: MessageCallback | None = None
@@ -276,12 +278,15 @@ class StreamableHTTPMCPTransport(MCPTransport):
             self._client = httpx.AsyncClient(timeout=self.timeout)
         self._started = True
 
-    def _request_headers(self) -> dict[str, str]:
+    async def _request_headers(self) -> dict[str, str]:
         hdrs = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
         hdrs.update(self.headers)
+        if self.oauth_manager is not None and self._client is not None:
+            token = await self.oauth_manager.get_access_token(self._client)
+            hdrs["Authorization"] = f"Bearer {token}"
         if self.session_id:
             hdrs["Mcp-Session-Id"] = self.session_id
         return hdrs
@@ -291,10 +296,11 @@ class StreamableHTTPMCPTransport(MCPTransport):
             raise RuntimeError(f"HTTP MCP server '{self.name}' is not running.")
 
         try:
+            headers = await self._request_headers()
             resp = await self._client.post(
                 self.url,
                 json=payload,
-                headers=self._request_headers(),
+                headers=headers,
             )
             resp.raise_for_status()
         except Exception as e:

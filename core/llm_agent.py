@@ -1,10 +1,11 @@
 """LLM AI Agent with async streaming and autonomous Model Context Protocol (MCP) tool calling."""
 
 from __future__ import annotations
+import asyncio
 import json
 import os
 import re
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 import httpx
 
@@ -15,6 +16,7 @@ _DEFAULT_KEY_ENV = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
 }
+_RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 class AIToolAgent:
@@ -133,6 +135,51 @@ class AIToolAgent:
             return f"{label} HTTP Error ({exc.response.status_code}): {exc.response.text}"
         return f"{label} Error: {exc}"
 
+    async def _with_retries(
+        self,
+        coro_factory: Callable[[], Awaitable[dict[str, Any]]],
+        max_retries: int | None = None,
+        base_delay: float = 0.25,
+    ) -> dict[str, Any]:
+        """Retries transient HTTP/network failures with exponential backoff."""
+        retries = max(0, int(getattr(self.config, "max_retries", 2) if max_retries is None else max_retries))
+        for attempt in range(retries + 1):
+            try:
+                return await coro_factory()
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code not in _RETRYABLE_STATUS_CODES or attempt >= retries:
+                    raise
+            except (httpx.ConnectError, httpx.TimeoutException):
+                if attempt >= retries:
+                    raise
+            await asyncio.sleep(base_delay * (2 ** attempt))
+        raise RuntimeError("Retry loop exited unexpectedly")
+
+    def _cap_tool_output(self, text: str) -> str:
+        """Truncates oversized tool results to protect the LLM context window."""
+        limit = int(getattr(self.config, "max_tool_output_chars", 16000) or 0)
+        if limit > 0 and len(text) > limit:
+            omitted = len(text) - limit
+            return f"{text[:limit]}\n... [truncated {omitted} chars]"
+        return text
+
+    def _needs_approval(self, name: str) -> bool:
+        """Returns True if invoking the given tool requires explicit user approval."""
+        if getattr(self.config, "require_tool_approval", False):
+            return True
+        protected = set(getattr(self.config, "protected_tools", []) or [])
+        if name in protected:
+            return True
+        match = self.server_manager.find_tool(name)
+        if match:
+            _, tool = match
+            if tool.get("name") in protected:
+                return True
+            annotations = tool.get("annotations")
+            if isinstance(annotations, dict) and annotations.get("destructiveHint") is True:
+                return True
+        return False
+
     async def _execute_tool_call(
         self,
         name: str,
@@ -140,8 +187,9 @@ class AIToolAgent:
         step: int,
         max_iters: int,
         on_status: Callable[[str], None] | None = None,
+        on_approve: Callable[[str, dict[str, Any]], Awaitable[bool]] | None = None,
     ) -> str:
-        """Parses tool arguments, invokes the MCP tool, and returns formatted text or error."""
+        """Parses tool arguments, enforces HITL approval gates, invokes the tool, and caps output."""
         if isinstance(raw_args, str):
             try:
                 args = json.loads(raw_args) if raw_args.strip() else {}
@@ -154,12 +202,19 @@ class AIToolAgent:
         else:
             args = {}
 
+        if self._needs_approval(name):
+            if on_approve is None:
+                return f"Tool execution denied: approval required for '{name}'."
+            approved = await on_approve(name, args)
+            if not approved:
+                return f"Tool execution denied by user for '{name}'."
+
         if on_status:
             on_status(f"[step {step}/{max_iters}] Executing MCP tool '{name}' with arguments: {args}...")
 
         try:
             result = await self.server_manager.call_tool(name, args)
-            return self._extract_tool_text(result)
+            return self._cap_tool_output(self._extract_tool_text(result))
         except Exception as e:
             return f"Tool execution failed: {e}"
 
@@ -168,6 +223,7 @@ class AIToolAgent:
         user_text: str,
         on_status: Callable[[str], None] | None = None,
         on_chunk: Callable[[str], None] | None = None,
+        on_approve: Callable[[str, dict[str, Any]], Awaitable[bool]] | None = None,
     ) -> str:
         """Processes a user input message, handling model communication, streaming, and tool executions."""
         checkpoint = len(self.conversation_history)
@@ -179,11 +235,11 @@ class AIToolAgent:
         if provider == "mock":
             return await self._handle_mock(user_text, on_status, on_chunk)
         if provider == "ollama":
-            return await self._handle_ollama(checkpoint, on_status, on_chunk)
+            return await self._handle_ollama(checkpoint, on_status, on_chunk, on_approve)
         if provider == "openai":
-            return await self._handle_openai(checkpoint, on_status, on_chunk)
+            return await self._handle_openai(checkpoint, on_status, on_chunk, on_approve)
         if provider == "anthropic":
-            return await self._handle_anthropic(checkpoint, on_status, on_chunk)
+            return await self._handle_anthropic(checkpoint, on_status, on_chunk, on_approve)
 
         self._rollback_history(checkpoint)
         return f"Unsupported LLM provider: '{provider}'. Supported: ollama, openai, anthropic, mock."
@@ -279,6 +335,7 @@ class AIToolAgent:
         checkpoint: int,
         on_status: Callable[[str], None] | None = None,
         on_chunk: Callable[[str], None] | None = None,
+        on_approve: Callable[[str, dict[str, Any]], Awaitable[bool]] | None = None,
     ) -> str:
         """Executes a bounded multi-step tool-calling loop with a local Ollama instance."""
         endpoint = f"{self.config.base_url.rstrip('/')}/api/chat"
@@ -296,7 +353,7 @@ class AIToolAgent:
                 payload["tools"] = tools
 
             try:
-                msg = await self._post_ollama_request(endpoint, payload, on_chunk=on_chunk)
+                msg = await self._with_retries(lambda p=payload: self._post_ollama_request(endpoint, p, on_chunk=on_chunk))
             except Exception as e:
                 self._rollback_history(checkpoint)
                 return self._format_http_error("Ollama", endpoint, e)
@@ -312,7 +369,7 @@ class AIToolAgent:
             for call in tool_calls:
                 func = call.get("function", {})
                 name = func.get("name", "")
-                tool_output = await self._execute_tool_call(name, func.get("arguments", {}), iteration + 1, max_iters, on_status)
+                tool_output = await self._execute_tool_call(name, func.get("arguments", {}), iteration + 1, max_iters, on_status, on_approve)
                 self.conversation_history.append({"role": "tool", "tool_name": name, "content": tool_output})
 
         try:
@@ -390,6 +447,7 @@ class AIToolAgent:
         checkpoint: int,
         on_status: Callable[[str], None] | None = None,
         on_chunk: Callable[[str], None] | None = None,
+        on_approve: Callable[[str, dict[str, Any]], Awaitable[bool]] | None = None,
     ) -> str:
         """Executes a bounded multi-step tool-calling loop with an OpenAI-compatible endpoint."""
         endpoint = f"{self.config.base_url.rstrip('/')}/v1/chat/completions"
@@ -409,7 +467,7 @@ class AIToolAgent:
                 payload["tools"] = tools
 
             try:
-                message = await self._post_openai_request(endpoint, payload, headers, on_chunk=on_chunk)
+                message = await self._with_retries(lambda p=payload: self._post_openai_request(endpoint, p, headers, on_chunk=on_chunk))
             except Exception as e:
                 self._rollback_history(checkpoint)
                 return self._format_http_error("API", endpoint, e)
@@ -430,7 +488,7 @@ class AIToolAgent:
                 call_id = call.get("id", "call_1")
                 func = call.get("function", {})
                 tool_output = await self._execute_tool_call(
-                    func.get("name", ""), func.get("arguments", "{}"), iteration + 1, max_iters, on_status
+                    func.get("name", ""), func.get("arguments", "{}"), iteration + 1, max_iters, on_status, on_approve
                 )
                 self.conversation_history.append({"role": "tool", "tool_call_id": call_id, "content": tool_output})
 
@@ -561,6 +619,7 @@ class AIToolAgent:
         checkpoint: int,
         on_status: Callable[[str], None] | None = None,
         on_chunk: Callable[[str], None] | None = None,
+        on_approve: Callable[[str, dict[str, Any]], Awaitable[bool]] | None = None,
     ) -> str:
         """Executes a bounded multi-step tool-calling loop with Anthropic's Messages API."""
         base_url = (self.config.base_url or "").strip()
@@ -591,7 +650,7 @@ class AIToolAgent:
                 payload["tools"] = tools
 
             try:
-                message = await self._post_anthropic_request(endpoint, payload, headers, on_chunk=on_chunk)
+                message = await self._with_retries(lambda p=payload: self._post_anthropic_request(endpoint, p, headers, on_chunk=on_chunk))
             except Exception as e:
                 self._rollback_history(checkpoint)
                 return self._format_http_error("Anthropic", endpoint, e)
@@ -607,7 +666,7 @@ class AIToolAgent:
             for call in tool_calls:
                 fn = call.get("function", {})
                 tool_output = await self._execute_tool_call(
-                    fn.get("name", ""), fn.get("arguments", {}), iteration + 1, max_iters, on_status
+                    fn.get("name", ""), fn.get("arguments", {}), iteration + 1, max_iters, on_status, on_approve
                 )
                 self.conversation_history.append({"role": "tool", "tool_call_id": call.get("id", "call_1"), "content": tool_output})
 

@@ -11,13 +11,16 @@ from core.commands_mcp import (
     command_prompts,
     command_read,
     command_resources,
+    command_roots,
     command_servers,
     command_sidebar,
     command_tools,
 )
 from core.commands_utility import (
+    command_approve,
     command_cancel,
     command_clear,
+    command_deny,
     command_help,
     command_log,
     command_macro,
@@ -32,6 +35,8 @@ from core.commands_utility import (
 COMMAND_REGISTRY = {
     "quit": command_quit,
     "cancel": command_cancel,
+    "approve": command_approve,
+    "deny": command_deny,
     "help": command_help,
     "log": command_log,
     "macro": command_macro,
@@ -48,6 +53,7 @@ COMMAND_REGISTRY = {
     "resources": command_resources,
     "read": command_read,
     "prompts": command_prompts,
+    "roots": command_roots,
     "sidebar": command_sidebar,
     "explorer": command_sidebar,
     "ai": command_ai,
