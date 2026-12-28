@@ -11,9 +11,8 @@ SUBCOMMANDS: dict[str, list[str]] = {
     "notify": ["on", "off", "sound", "watch", "unwatch", "list", "test"],
     "trigger": ["list", "add", "del", "toggle"],
     "ticker": ["list", "add", "del"],
-    "users": ["list", "toggle", "add", "del", "clear"],
     "status": ["bar"],
-    "servers": ["list", "start", "stop", "add", "toggle"],
+    "servers": ["list", "start", "stop", "add", "logs", "toggle"],
     "sidebar": ["toggle", "refresh"],
     "explorer": ["toggle", "refresh"],
     "llm": ["status", "toggle", "provider", "model", "clear"],
@@ -38,7 +37,6 @@ class HistoryInput(Input):
         self._draft: str = ""
         self.max_history = max_history
 
-        # Autocompletion state
         self._tab_candidates: list[str] = []
         self._tab_index: int = -1
         self._tab_base: str = ""
@@ -50,7 +48,6 @@ class HistoryInput(Input):
 
     def _watch_value(self, value: str) -> None:
         super()._watch_value(value)
-        # Reset tab cycle if input is manually edited
         if self._tab_candidates and self._tab_index != -1:
             expected = f"{self._tab_base}{self._tab_candidates[self._tab_index]} "
             expected_nospace = f"{self._tab_base}{self._tab_candidates[self._tab_index]}"
@@ -62,13 +59,10 @@ class HistoryInput(Input):
         cleaned = text.strip()
         if not cleaned:
             return
-
-        # Avoid duplicate consecutive entries
         if not self.history or self.history[-1] != cleaned:
             self.history.append(cleaned)
             if len(self.history) > self.max_history:
                 self.history.pop(0)
-
         self.history_index = -1
         self._draft = ""
         self._reset_tab_cycle()
@@ -77,15 +71,12 @@ class HistoryInput(Input):
         """Cycle backwards to an older command."""
         if not self.history:
             return
-
         self._reset_tab_cycle()
-
         if self.history_index == -1:
             self._draft = self.value
             self.history_index = len(self.history) - 1
         elif self.history_index > 0:
             self.history_index -= 1
-
         self.value = self.history[self.history_index]
         self.cursor_position = len(self.value)
 
@@ -93,16 +84,13 @@ class HistoryInput(Input):
         """Cycle forwards to a newer command or back to draft."""
         if not self.history or self.history_index == -1:
             return
-
         self._reset_tab_cycle()
-
         if self.history_index < len(self.history) - 1:
             self.history_index += 1
             self.value = self.history[self.history_index]
         else:
             self.history_index = -1
             self.value = self._draft
-
         self.cursor_position = len(self.value)
 
     def action_clear_input(self) -> None:
@@ -113,37 +101,12 @@ class HistoryInput(Input):
         self._reset_tab_cycle()
 
     def _get_available_commands(self) -> list[str]:
-        """Returns all built-in commands plus registered user macros."""
-        commands = [
-            "ai",
-            "ask",
-            "call",
-            "clear",
-            "connect",
-            "disconnect",
-            "explorer",
-            "find",
-            "help",
-            "llm",
-            "log",
-            "macro",
-            "notify",
-            "quit",
-            "reconnect",
-            "search",
-            "servers",
-            "sidebar",
-            "status",
-            "ticker",
-            "tools",
-            "trigger",
-            "users",
-        ]
+        """Returns all registered commands plus user-defined macros."""
+        from core.commands import COMMAND_REGISTRY
+        commands = set(COMMAND_REGISTRY.keys())
         macros_mgr = getattr(self.app, "macros", None)
         if macros_mgr:
-            for m in macros_mgr.list_macros():
-                if m not in commands:
-                    commands.append(m)
+            commands.update(macros_mgr.list_macros())
         return sorted(commands)
 
     def _get_server_names(self, running_only: bool = False) -> list[str]:
@@ -156,30 +119,45 @@ class HistoryInput(Input):
         return list(mgr.servers.keys())
 
     def _get_tool_names(self) -> list[str]:
-        """Returns all tool names available across connected MCP servers."""
+        """Returns all tool names available across connected MCP servers (qualified on collision)."""
         mgr = getattr(self.app, "server_manager", None)
         if not mgr:
             return []
-        tools = mgr.get_all_tools()
-        names = set()
-        for t in tools:
-            name = t.get("name")
-            if name:
-                names.add(name)
-        return sorted(names)
+        return sorted({
+            t.get("_qualified_name") if t.get("_has_collision") else t.get("name")
+            for t in mgr.get_all_tools()
+            if t.get("name")
+        })
 
-    def _get_active_users(self) -> list[str]:
-        """Returns the list of active users from the user sidebar."""
-        try:
-            from ui.user_list import UserListSidebar
-            sidebar = self.app.query_one(UserListSidebar)
-            return sidebar.get_users()
-        except Exception:
+    def _get_resource_uris(self) -> list[str]:
+        """Returns all resource URIs available across connected MCP servers."""
+        mgr = getattr(self.app, "server_manager", None)
+        if not mgr or not hasattr(mgr, "get_all_resources"):
             return []
+        return sorted({r.get("uri", "") for r in mgr.get_all_resources() if r.get("uri")})
+
+    def _get_prompt_names(self) -> list[str]:
+        """Returns all prompt names available across connected MCP servers."""
+        mgr = getattr(self.app, "server_manager", None)
+        if not mgr or not hasattr(mgr, "get_all_prompts"):
+            return []
+        return sorted({p.get("name", "") for p in mgr.get_all_prompts() if p.get("name")})
+
+    def _apply_completion(self, base: str, matches: list[str]) -> None:
+        """Applies the first completion match and initializes Tab cycling if multiple match."""
+        if not matches:
+            return
+        self.value = f"{base}{matches[0]} "
+        self.cursor_position = len(self.value)
+        if len(matches) > 1:
+            self._tab_base = base
+            self._tab_candidates = matches
+            self._tab_index = 0
+        else:
+            self._reset_tab_cycle()
 
     def action_autocomplete(self) -> None:
-        """Autocompletes commands, subcommands, MCP tools/servers, or user names on Tab."""
-        # If currently in an active tab completion cycle, cycle to next candidate
+        """Autocompletes commands, subcommands, and MCP tools/servers/resources/prompts on Tab."""
         if self._tab_candidates and self._tab_index != -1:
             if len(self._tab_candidates) > 1:
                 self._tab_index = (self._tab_index + 1) % len(self._tab_candidates)
@@ -187,139 +165,47 @@ class HistoryInput(Input):
                 self.value = f"{self._tab_base}{candidate} "
                 self.cursor_position = len(self.value)
                 return
-            else:
-                self._reset_tab_cycle()
+            self._reset_tab_cycle()
 
         text = self.value
-
-        # 1. Slash command or macro completion (e.g. "/c", "/t", "/")
-        if text.startswith("/") and " " not in text:
-            prefix = text[1:].lower()
-            all_cmds = self._get_available_commands()
-            matches = [cmd for cmd in all_cmds if cmd.lower().startswith(prefix)]
-            if matches:
-                self.value = f"/{matches[0]} "
-                self.cursor_position = len(self.value)
-                if len(matches) > 1:
-                    self._tab_base = "/"
-                    self._tab_candidates = matches
-                    self._tab_index = 0
-                else:
-                    self._reset_tab_cycle()
+        if not text.startswith("/"):
             return
 
-        # 2. Subcommand and argument completion
-        if text.startswith("/") and " " in text:
-            parts = text[1:].split()
-            trailing_space = text.endswith(" ")
-            cmd_name = parts[0].lower()
+        # 1. Top-level command or macro completion
+        if " " not in text:
+            prefix = text[1:].lower()
+            matches = [cmd for cmd in self._get_available_commands() if cmd.lower().startswith(prefix)]
+            self._apply_completion("/", matches)
+            return
 
-            # A. MCP Tool completion for /call <tool> and /tools <tool>
-            if cmd_name in ("call", "tools"):
-                prefix = "" if trailing_space else parts[-1].lower() if len(parts) > 1 else ""
-                tool_names = self._get_tool_names()
-                matches = [t for t in tool_names if t.lower().startswith(prefix)]
-                if matches:
-                    base_tokens = parts[:-1] if (len(parts) > 1 and not trailing_space) else parts
-                    base = f"/{' '.join(base_tokens)} "
-                    self.value = f"{base}{matches[0]} "
-                    self.cursor_position = len(self.value)
-                    if len(matches) > 1:
-                        self._tab_base = base
-                        self._tab_candidates = matches
-                        self._tab_index = 0
-                    else:
-                        self._reset_tab_cycle()
-                return
+        # 2. Subcommand and dynamic argument completion
+        parts = text[1:].split()
+        trailing_space = text.endswith(" ")
+        cmd_name = parts[0].lower()
 
-            # B. MCP Server argument completion for /servers start <name> and /servers stop <name>
-            if cmd_name == "servers" and len(parts) >= 2:
-                subcmd = parts[1].lower()
-                if subcmd in ("start", "connect") and (len(parts) > 2 or trailing_space):
-                    prefix = "" if trailing_space else parts[-1].lower() if len(parts) > 2 else ""
-                    servers = self._get_server_names(running_only=False)
-                    matches = [s for s in servers if s.lower().startswith(prefix)]
-                    if matches:
-                        base_tokens = parts[:-1] if (len(parts) > 2 and not trailing_space) else parts
-                        base = f"/{' '.join(base_tokens)} "
-                        self.value = f"{base}{matches[0]} "
-                        self.cursor_position = len(self.value)
-                        if len(matches) > 1:
-                            self._tab_base = base
-                            self._tab_candidates = matches
-                            self._tab_index = 0
-                        else:
-                            self._reset_tab_cycle()
-                    return
+        def _arg_context(min_parts: int = 1) -> tuple[str, str]:
+            prefix = "" if trailing_space else (parts[-1].lower() if len(parts) > min_parts else "")
+            base_tokens = parts[:-1] if (len(parts) > min_parts and not trailing_space) else parts
+            return f"/{' '.join(base_tokens)} ", prefix
 
-                if subcmd in ("stop", "disconnect") and (len(parts) > 2 or trailing_space):
-                    prefix = "" if trailing_space else parts[-1].lower() if len(parts) > 2 else ""
-                    servers = self._get_server_names(running_only=True)
-                    matches = [s for s in servers if s.lower().startswith(prefix)]
-                    if matches:
-                        base_tokens = parts[:-1] if (len(parts) > 2 and not trailing_space) else parts
-                        base = f"/{' '.join(base_tokens)} "
-                        self.value = f"{base}{matches[0]} "
-                        self.cursor_position = len(self.value)
-                        if len(matches) > 1:
-                            self._tab_base = base
-                            self._tab_candidates = matches
-                            self._tab_index = 0
-                        else:
-                            self._reset_tab_cycle()
-                    return
-
-            # C. User / Occupant name completion for /users del, /notify watch, /notify unwatch
-            if (cmd_name in ("users", "user") and len(parts) >= 2 and parts[1].lower() in ("del", "remove", "leave")) or \
-               (cmd_name in ("notify") and len(parts) >= 2 and parts[1].lower() in ("watch", "unwatch", "add", "del")):
-                prefix = "" if trailing_space else parts[-1].lower()
-                active_users = self._get_active_users()
-                matches = [u for u in active_users if u.lower().startswith(prefix)]
-                if matches:
-                    base_tokens = parts[:-1] if not trailing_space else parts
-                    base = f"/{' '.join(base_tokens)} "
-                    self.value = f"{base}{matches[0]} "
-                    self.cursor_position = len(self.value)
-                    if len(matches) > 1:
-                        self._tab_base = base
-                        self._tab_candidates = matches
-                        self._tab_index = 0
-                    else:
-                        self._reset_tab_cycle()
-                return
-
-            # D. Subcommands completion (e.g. "/log ", "/macro s", "/servers st", "/sidebar ")
-            if cmd_name in SUBCOMMANDS:
-                sub_prefix = "" if trailing_space else parts[1].lower() if len(parts) > 1 else ""
-                candidates = SUBCOMMANDS[cmd_name]
-                matches = [s for s in candidates if s.lower().startswith(sub_prefix)]
-                if matches:
-                    base = f"/{cmd_name} "
-                    self.value = f"{base}{matches[0]} "
-                    self.cursor_position = len(self.value)
-                    if len(matches) > 1:
-                        self._tab_base = base
-                        self._tab_candidates = matches
-                        self._tab_index = 0
-                    else:
-                        self._reset_tab_cycle()
-                return
-
-        # 3. Direct player mention completion (e.g. "@Ali")
-        if "@" in text:
-            last_word = text.split()[-1]
-            if last_word.startswith("@"):
-                prefix = last_word[1:].lower()
-                active_users = self._get_active_users()
-                matches = [u for u in active_users if u.lower().startswith(prefix)]
-                if matches:
-                    base = text[: len(text) - len(last_word)]
-                    self.value = f"{base}@{matches[0]} "
-                    self.cursor_position = len(self.value)
-                    if len(matches) > 1:
-                        self._tab_base = f"{base}@"
-                        self._tab_candidates = matches
-                        self._tab_index = 0
-                    else:
-                        self._reset_tab_cycle()
-                return
+        if cmd_name in ("call", "tools"):
+            base, prefix = _arg_context(1)
+            self._apply_completion(base, [t for t in self._get_tool_names() if t.lower().startswith(prefix)])
+        elif cmd_name == "read":
+            base, prefix = _arg_context(1)
+            self._apply_completion(base, [u for u in self._get_resource_uris() if u.lower().startswith(prefix)])
+        elif cmd_name == "prompts":
+            base, prefix = _arg_context(1)
+            self._apply_completion(base, [p for p in self._get_prompt_names() if p.lower().startswith(prefix)])
+        elif cmd_name == "servers" and len(parts) >= 2 and (len(parts) > 2 or trailing_space):
+            subcmd = parts[1].lower()
+            if subcmd in ("start", "connect", "logs", "stderr"):
+                base, prefix = _arg_context(2)
+                self._apply_completion(base, [s for s in self._get_server_names(False) if s.lower().startswith(prefix)])
+            elif subcmd in ("stop", "disconnect"):
+                base, prefix = _arg_context(2)
+                self._apply_completion(base, [s for s in self._get_server_names(True) if s.lower().startswith(prefix)])
+        elif cmd_name in SUBCOMMANDS:
+            sub_prefix = "" if trailing_space else (parts[1].lower() if len(parts) > 1 else "")
+            matches = [s for s in SUBCOMMANDS[cmd_name] if s.lower().startswith(sub_prefix)]
+            self._apply_completion(f"/{cmd_name} ", matches)

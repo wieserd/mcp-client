@@ -15,20 +15,14 @@ llm:
   api_key: ""
   temperature: 0.7
 
-server:
-  host: "localhost"
-  port: 6667
-  reconnect_attempts: 3
-  reconnect_delay: 5 # seconds
-
 ui:
   theme: "default" # Corresponds to a theme file in assets/themes
-  show_user_list: true
+  show_sidebar: true
   show_status_bar: true
 
 macros:
-  # Example macro: /greet -> say Hello everyone!
-  greet: "say Hello everyone!"
+  # Example macro: /sysinfo -> /call system_info {}
+  sysinfo: "/call system_info {}"
 
 logging:
   enabled: true

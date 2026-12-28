@@ -46,12 +46,12 @@ class MacroManager:
         expanded = template
         all_args_str = " ".join(args)
 
-        # Replace $* or $@ with all arguments joined
-        expanded = re.sub(r"\$(\*|@)", all_args_str, expanded)
+        # Replace $* or $@ with all arguments joined (lambda avoids backslash interpretation)
+        expanded = re.sub(r"\$(\*|@)", lambda _: all_args_str, expanded)
 
         # Replace numbered parameters $1, $2, etc.
         for i, arg in enumerate(args, start=1):
-            expanded = re.sub(rf"\${i}\b", arg, expanded)
+            expanded = re.sub(rf"\${i}\b", lambda _, val=arg: val, expanded)
 
         # If no placeholder was present and args exist, append them
         if not re.search(r"\$\d+", template) and not re.search(r"\$(\*|@)", template):

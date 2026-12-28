@@ -16,15 +16,29 @@ class MCPServerManager:
     def register_server(
         self,
         name: str,
-        command: str,
+        command: str = "python3",
         args: list[str] | None = None,
         env: dict[str, str] | None = None,
         cwd: str | None = None,
+        transport: str = "stdio",
+        url: str | None = None,
+        headers: dict[str, str] | None = None,
+        http_client: Any = None,
     ) -> MCPClientSession:
         """Registers a server definition without immediately starting it."""
         if cwd is None:
             cwd = str(Path(__file__).resolve().parent.parent)
-        session = MCPClientSession(name=name, command=command, args=args, env=env, cwd=cwd)
+        session = MCPClientSession(
+            name=name,
+            command=command,
+            args=args,
+            env=env,
+            cwd=cwd,
+            transport=transport,
+            url=url,
+            headers=headers,
+            http_client=http_client,
+        )
         self.servers[name] = session
         return session
 
@@ -60,6 +74,8 @@ class MCPServerManager:
             info_list.append({
                 "name": name,
                 "status": s.status,
+                "transport": getattr(s, "transport_type", "stdio"),
+                "url": getattr(s, "url", ""),
                 "command": s.command,
                 "args": s.args,
                 "tools_count": len(s.tools),
@@ -71,29 +87,137 @@ class MCPServerManager:
         return info_list
 
     def get_all_tools(self) -> list[dict[str, Any]]:
-        """Returns all tools from all connected servers, annotated with server name."""
-        all_tools = []
+        """Returns all tools from all connected servers, annotated with server and collision metadata."""
+        all_tools: list[dict[str, Any]] = []
+        name_counts: dict[str, int] = {}
+        for session in self.servers.values():
+            if session.status == "connected":
+                for t in session.tools:
+                    t_name = t.get("name", "")
+                    if t_name:
+                        name_counts[t_name] = name_counts.get(t_name, 0) + 1
+
         for server_name, session in self.servers.items():
             if session.status == "connected":
                 for t in session.tools:
                     tool_copy = dict(t)
+                    t_name = t.get("name", "")
                     tool_copy["_server"] = server_name
+                    tool_copy["_qualified_name"] = f"{server_name}__{t_name}" if t_name else ""
+                    tool_copy["_has_collision"] = name_counts.get(t_name, 0) > 1
                     all_tools.append(tool_copy)
         return all_tools
 
-    def find_tool(self, tool_name: str) -> tuple[MCPClientSession, dict[str, Any]] | None:
-        """Finds which active server provides the specified tool."""
+    def _split_qualified_tool(self, tool_name: str) -> tuple[str, str] | None:
+        """Parses a server-qualified tool name ('server__tool' or 'server:tool')."""
+        for sep in ("__", ":"):
+            if sep in tool_name:
+                server_name, raw_name = tool_name.split(sep, 1)
+                if server_name in self.servers and raw_name:
+                    return server_name, raw_name
+        return None
+
+    def find_all_tools_by_name(self, tool_name: str) -> list[tuple[MCPClientSession, dict[str, Any]]]:
+        """Finds all connected (session, tool) pairs matching a qualified or unqualified tool name."""
+        qualified = self._split_qualified_tool(tool_name)
+        if qualified:
+            server_name, raw_name = qualified
+            session = self.servers.get(server_name)
+            if session and session.status == "connected":
+                for t in session.tools:
+                    if t.get("name") == raw_name:
+                        return [(session, t)]
+            return []
+
+        matches: list[tuple[MCPClientSession, dict[str, Any]]] = []
         for session in self.servers.values():
             if session.status == "connected":
                 for t in session.tools:
                     if t.get("name") == tool_name:
-                        return session, t
-        return None
+                        matches.append((session, t))
+        return matches
+
+    def resolve_tool(self, tool_name: str) -> tuple[MCPClientSession, dict[str, Any]]:
+        """Resolves a qualified or unambiguous tool name to (session, tool), raising on missing/ambiguous."""
+        matches = self.find_all_tools_by_name(tool_name)
+        if not matches:
+            raise KeyError(f"Tool '{tool_name}' not found on any connected MCP server.")
+        if len(matches) > 1:
+            options = ", ".join(f"{s.name}__{tool_name}" for s, _ in matches)
+            raise ValueError(
+                f"Tool '{tool_name}' is ambiguous across multiple servers. "
+                f"Use a qualified name: {options}"
+            )
+        return matches[0]
+
+    def find_tool(self, tool_name: str) -> tuple[MCPClientSession, dict[str, Any]] | None:
+        """Finds which active server provides the specified tool (qualified or unqualified)."""
+        matches = self.find_all_tools_by_name(tool_name)
+        return matches[0] if matches else None
 
     async def call_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Routes a tool call to the appropriate server and returns result."""
-        match = self.find_tool(tool_name)
+        """Routes a tool call to the appropriate server using qualified or unambiguous tool name."""
+        session, tool = self.resolve_tool(tool_name)
+        raw_name = tool.get("name", tool_name)
+        return await session.call_tool(raw_name, arguments)
+
+    def get_all_resources(self) -> list[dict[str, Any]]:
+        """Returns all resources from all connected servers, annotated with server name."""
+        all_resources = []
+        for server_name, session in self.servers.items():
+            if session.status == "connected":
+                for r in session.resources:
+                    res_copy = dict(r)
+                    res_copy["_server"] = server_name
+                    all_resources.append(res_copy)
+        return all_resources
+
+    def find_resource(self, uri: str) -> tuple[MCPClientSession, dict[str, Any]] | None:
+        """Finds which connected server exposes the specified resource URI."""
+        for session in self.servers.values():
+            if session.status == "connected":
+                for r in session.resources:
+                    if r.get("uri") == uri:
+                        return session, r
+        return None
+
+    async def read_resource(self, uri: str, server_name: str | None = None) -> dict[str, Any]:
+        """Reads a resource by URI from a matching or explicitly specified connected server."""
+        if server_name:
+            session = self.servers.get(server_name)
+            if not session or session.status != "connected":
+                raise KeyError(f"MCP server '{server_name}' is not connected.")
+            return await session.read_resource(uri)
+        match = self.find_resource(uri)
         if not match:
-            raise KeyError(f"Tool '{tool_name}' not found on any connected MCP server.")
+            raise KeyError(f"Resource '{uri}' not found on any connected MCP server.")
         session, _ = match
-        return await session.call_tool(tool_name, arguments)
+        return await session.read_resource(uri)
+
+    def get_all_prompts(self) -> list[dict[str, Any]]:
+        """Returns all prompts from all connected servers, annotated with server name."""
+        all_prompts = []
+        for server_name, session in self.servers.items():
+            if session.status == "connected":
+                for p in session.prompts:
+                    prompt_copy = dict(p)
+                    prompt_copy["_server"] = server_name
+                    all_prompts.append(prompt_copy)
+        return all_prompts
+
+    def find_prompt(self, prompt_name: str) -> tuple[MCPClientSession, dict[str, Any]] | None:
+        """Finds which connected server exposes the specified prompt name."""
+        for session in self.servers.values():
+            if session.status == "connected":
+                for p in session.prompts:
+                    if p.get("name") == prompt_name:
+                        return session, p
+        return None
+
+    async def get_prompt(self, prompt_name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Gets a prompt template by name from the matching connected server."""
+        match = self.find_prompt(prompt_name)
+        if not match:
+            raise KeyError(f"Prompt '{prompt_name}' not found on any connected MCP server.")
+        session, _ = match
+        return await session.get_prompt(prompt_name, arguments)

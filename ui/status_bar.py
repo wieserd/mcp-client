@@ -19,7 +19,6 @@ class StatusBar(Static):
         background: #181822;
         color: #a0a0a0;
         padding: 0 1;
-        dock: bottom;
     }
     StatusBar.hidden {
         display: none;
@@ -36,17 +35,28 @@ class StatusBar(Static):
         """Polls connected modules and updates the status bar text."""
         app = self.app
 
-        # Connection status
-        conn = getattr(app, "connection", None)
-        if conn and conn.connected:
-            host = conn._last_host or "server"
-            port = conn._last_port or ""
-            target = f"{host}:{port}" if port else host
-            conn_part = f"[bold green]● CONNECTED[/] ([white]{target}[/])"
-        elif conn and conn._reconnect_task and not conn._reconnect_task.done():
-            conn_part = "[bold yellow]● RECONNECTING...[/]"
+        # MCP servers status
+        mgr = getattr(app, "server_manager", None)
+        if mgr:
+            servers = mgr.list_servers()
+            total = len(servers)
+            connected = sum(1 for s in servers if s.get("status") == "connected")
+            tool_cnt = len(mgr.get_all_tools())
+            if connected > 0:
+                mcp_part = f"[bold green]● MCP: {connected}/{total}[/] ({tool_cnt} tools)"
+            elif total > 0:
+                mcp_part = f"[bold yellow]● MCP: 0/{total}[/] (0 tools)"
+            else:
+                mcp_part = "[dim]○ MCP: 0[/dim]"
         else:
-            conn_part = "[bold red]● DISCONNECTED[/]"
+            mcp_part = "[dim]○ MCP: N/A[/dim]"
+
+        # LLM status
+        agent = getattr(app, "llm_agent", None)
+        if agent and getattr(agent.config, "enabled", False):
+            llm_part = f"[bold magenta]LLM: {agent.config.provider}/{agent.config.model}[/]"
+        else:
+            llm_part = "[dim]LLM: OFF[/dim]"
 
         # Logging status
         logger = getattr(app, "logger", None)
@@ -77,7 +87,7 @@ class StatusBar(Static):
         time_str = datetime.now().strftime("%H:%M:%S")
         clock_part = f"[bold white]{time_str}[/]"
 
-        content = f"{conn_part}  │  {log_part}  │  {notify_part}  │  {script_part}  │  {clock_part}"
+        content = f"{mcp_part}  │  {llm_part}  │  {log_part}  │  {notify_part}  │  {script_part}  │  {clock_part}"
         self.update(Text.from_markup(content))
 
     def toggle(self) -> bool:

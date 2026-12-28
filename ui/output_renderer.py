@@ -5,6 +5,9 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
+from rich.errors import MarkupError
+from rich.markdown import Markdown
+from rich.markup import escape
 from rich.text import Text
 
 if TYPE_CHECKING:
@@ -59,7 +62,10 @@ class OutputRenderer:
         log = self._get_chat_log()
         if log is not None:
             if isinstance(content, str):
-                log.write(Text.from_markup(content))
+                try:
+                    log.write(Text.from_markup(content))
+                except MarkupError:
+                    log.write(Text(content))
             else:
                 log.write(content)
         self._log(content, category=category)
@@ -83,21 +89,25 @@ class OutputRenderer:
 
     def write_sent(self, message: str) -> None:
         """Writes an outgoing message sent to the server."""
-        self.write(f"[orange3]TO SERVER:[/] {message}", category="chat")
+        self.write(f"[orange3]TO SERVER:[/] {escape(message)}", category="chat")
 
     def write_mcp(self, text: str) -> None:
         """Writes an MCP protocol notification."""
         self.write(f"[bold magenta]MCP:[/] {text}", category="system")
 
-    def write_server(self, text: str) -> None:
-        """Writes incoming text from the server."""
+    def write_markdown(self, markdown_text: str, category: str = "chat") -> None:
+        """Renders Markdown content (headings, lists, code blocks, tables) into the chat window."""
         log = self._get_chat_log()
         if log is not None:
-            # Server text might have rich markup characters like '['; treat raw server text cleanly
-            log.write(Text(text))
-        self._log(text, category="chat")
-        self._record_history(text, category="chat")
+            log.write(Markdown(markdown_text))
+        self._log(markdown_text, category=category)
+        self._record_history(markdown_text, category=category)
+        self.run_incoming_hooks(markdown_text)
 
+    def run_incoming_hooks(self, text: str) -> None:
+        """Evaluates notification keyword watches and script triggers against incoming text."""
+        if not text:
+            return
         notifications = getattr(self.app, "notifications", None)
         if notifications:
             notifications.check_incoming(text)
@@ -108,6 +118,16 @@ class OutputRenderer:
             for cmd in triggered_cmds:
                 from core.commands import process_command
                 asyncio.create_task(process_command(self.app, cmd))
+
+    def write_server(self, text: str) -> None:
+        """Writes incoming text from the server."""
+        log = self._get_chat_log()
+        if log is not None:
+            # Server text might have rich markup characters like '['; treat raw server text cleanly
+            log.write(Text(text))
+        self._log(text, category="chat")
+        self._record_history(text, category="chat")
+        self.run_incoming_hooks(text)
 
     def search_history(self, query: str, max_results: int = 20) -> list[HistoryEntry]:
         """Searches past rendered messages case-insensitively."""

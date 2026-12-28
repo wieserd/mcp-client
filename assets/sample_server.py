@@ -23,10 +23,16 @@ _MATH_OPERATORS = {
 }
 
 
+MAX_EXPR_LENGTH = 500
+MAX_AST_NODES = 100
+MAX_POW_BASE = 10_000
+MAX_POW_EXPONENT = 1_000
+
+
 def _safe_eval(node: ast.AST) -> float | int:
     if isinstance(node, ast.Expression):
         return _safe_eval(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
         return node.value
     if isinstance(node, ast.BinOp):
         op_type = type(node.op)
@@ -34,6 +40,8 @@ def _safe_eval(node: ast.AST) -> float | int:
             raise ValueError(f"Unsupported operator: {op_type.__name__}")
         left = _safe_eval(node.left)
         right = _safe_eval(node.right)
+        if op_type is ast.Pow and (abs(left) > MAX_POW_BASE or abs(right) > MAX_POW_EXPONENT):
+            raise ValueError("Exponentiation exceeds safe bounds")
         return _MATH_OPERATORS[op_type](left, right)
     if isinstance(node, ast.UnaryOp):
         op_type = type(node.op)
@@ -46,7 +54,12 @@ def _safe_eval(node: ast.AST) -> float | int:
 
 def evaluate_math(expr_str: str) -> str:
     try:
-        parsed = ast.parse(expr_str.strip(), mode="eval")
+        cleaned = expr_str.strip()
+        if len(cleaned) > MAX_EXPR_LENGTH:
+            raise ValueError(f"Expression exceeds maximum length ({MAX_EXPR_LENGTH})")
+        parsed = ast.parse(cleaned, mode="eval")
+        if sum(1 for _ in ast.walk(parsed)) > MAX_AST_NODES:
+            raise ValueError(f"Expression exceeds maximum complexity ({MAX_AST_NODES} nodes)")
         result = _safe_eval(parsed)
         return str(result)
     except Exception as e:
@@ -227,6 +240,38 @@ def handle_prompts_list(req_id: Any) -> dict[str, Any]:
     }
 
 
+def handle_prompts_get(req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
+    name = params.get("name")
+    if name == "system_check":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "description": "Template prompt to request system health check",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": {
+                            "type": "text",
+                            "text": (
+                                "Run the system_info tool and summarize the current OS, "
+                                "architecture, Python version, and server time."
+                            ),
+                        },
+                    }
+                ],
+            },
+        }
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {
+            "code": -32602,
+            "message": f"Prompt '{name}' not found.",
+        },
+    }
+
+
 def main() -> None:
     """Reads line-delimited JSON-RPC 2.0 messages from stdin."""
     while True:
@@ -263,6 +308,8 @@ def main() -> None:
             resp = handle_resources_read(req_id, params)
         elif method == "prompts/list":
             resp = handle_prompts_list(req_id)
+        elif method == "prompts/get":
+            resp = handle_prompts_get(req_id, params)
         else:
             if req_id is not None:
                 resp = {

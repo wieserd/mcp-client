@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import TYPE_CHECKING
+from rich.markup import escape
 from textual.events import Key
 from textual.containers import Horizontal
 from textual.widgets import Input, Static
@@ -67,13 +68,13 @@ class SearchBox(Horizontal):
 
         results = renderer.search_history(query)
         if not results:
-            renderer.write_warning(f"Search: No matches found for '{query}'.")
+            renderer.write_warning(f"Search: No matches found for '{escape(query)}'.")
         else:
-            renderer.write(f"[bold cyan]Search results for '[yellow]{query}[/]' ({len(results)} matches):[/]")
+            renderer.write(f"[bold cyan]Search results for '[yellow]{escape(query)}[/]' ({len(results)} matches):[/]")
             for entry in results:
                 time_str = entry.timestamp.strftime("%H:%M:%S")
                 # Highlight query matches case-insensitively
-                escaped_text = entry.text.replace("[", "\\[")
+                escaped_text = escape(entry.text)
                 renderer.write(f"  [dim]({time_str})[/dim] {escaped_text}")
 
         # Return focus to chat input

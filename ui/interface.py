@@ -1,19 +1,18 @@
 from pathlib import Path
 import asyncio
+from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.widgets import Header, Footer, RichLog, Input
+from rich.markup import escape
 from rich.text import Text
 from core.commands import process_command
-from core.connection import Connection
-from core.mcp_parser import MCPParser
 from core.server_manager import MCPServerManager
 from core.llm_agent import AIToolAgent
 from ui.output_renderer import OutputRenderer
 from ui.input_handler import HistoryInput
 from ui.server_sidebar import ServerToolsSidebar
-from ui.user_list import UserListSidebar
 from ui.status_bar import StatusBar
 from ui.search_box import SearchBox
 from features.chat_logger import ChatLogger
@@ -21,8 +20,21 @@ from features.macros import MacroManager
 from features.notifications import NotificationManager
 from features.scripting import ScriptManager
 
-# This makes the path to the CSS file relative to this file.
-CSS_PATH = (Path(__file__).parent / "../assets/themes/default.css").resolve()
+THEMES_DIR = (Path(__file__).parent / "../assets/themes").resolve()
+CSS_PATH = THEMES_DIR / "default.css"
+
+
+def _resolve_theme_css(config) -> Path:
+    """Resolves the configured theme stylesheet, falling back to default.css."""
+    ui_cfg = getattr(config, "ui", None) or (config.get("ui", {}) if isinstance(config, dict) else {})
+    theme_name = getattr(ui_cfg, "theme", "default") if hasattr(ui_cfg, "theme") else ui_cfg.get("theme", "default")
+    safe_name = Path(str(theme_name or "default")).name
+    if not safe_name.endswith(".css"):
+        safe_name = f"{safe_name}.css"
+    candidate = (THEMES_DIR / safe_name).resolve()
+    if candidate.is_file():
+        return candidate
+    return CSS_PATH
 
 class MCPApp(App):
     """A Textual-based MCP client."""
@@ -36,7 +48,7 @@ class MCPApp(App):
     ]
 
     def __init__(self, config, **kwargs):
-        super().__init__(css_path=CSS_PATH, **kwargs)
+        super().__init__(css_path=_resolve_theme_css(config), **kwargs)
         self.config = config
         logging_cfg = getattr(config, "logging", None) or (config.get("logging", {}) if isinstance(config, dict) else {})
         enabled = getattr(logging_cfg, "enabled", True) if hasattr(logging_cfg, "enabled") else logging_cfg.get("enabled", True)
@@ -58,17 +70,19 @@ class MCPApp(App):
                     command=s_def.command,
                     args=s_def.args,
                     env=s_def.env,
+                    transport=getattr(s_def, "transport", "stdio"),
+                    url=getattr(s_def, "url", "") or None,
+                    headers=getattr(s_def, "headers", None),
                 )
 
         self.renderer = OutputRenderer(self)
-        self.parser = MCPParser(self)
-        self.connection = Connection(self)
 
         llm_cfg = getattr(config, "llm", None)
         if not llm_cfg:
             from config.loader import LLMConfig
             llm_cfg = LLMConfig()
         self.llm_agent = AIToolAgent(config=llm_cfg, server_manager=self.server_manager)
+        self._shutdown_done: bool = False
 
     def compose(self) -> ComposeResult:
         """Create child widgets for the app."""
@@ -81,15 +95,40 @@ class MCPApp(App):
         yield HistoryInput(placeholder="Enter command or message...", id="input_bar")
         yield Footer()
 
+    def _update_subtitle(self) -> None:
+        """Updates the header subtitle with live MCP and LLM telemetry."""
+        mgr = getattr(self, "server_manager", None)
+        if mgr:
+            servers = mgr.list_servers()
+            total = len(servers)
+            connected = sum(1 for s in servers if s.get("status") == "connected")
+            tool_cnt = len(mgr.get_all_tools())
+            mcp_label = f"MCP: {connected}/{total} ({tool_cnt} tools)"
+        else:
+            mcp_label = "MCP: 0/0"
+
+        agent = getattr(self, "llm_agent", None)
+        if agent and getattr(agent.config, "enabled", False):
+            llm_label = f"{agent.config.provider}/{agent.config.model}"
+        else:
+            llm_label = "OFF"
+
+        self.sub_title = f"{mcp_label} | LLM: {llm_label}"
+
     def on_mount(self) -> None:
         """Called when the app is mounted."""
         self.title = "MCP-Client"
-        self.sub_title = "Disconnected"  # Start in a disconnected state
+        self._update_subtitle()
 
         # Check configured initial visibility for the MCP Explorer sidebar and status bar
         ui_cfg = getattr(self.config, "ui", None) or (self.config.get("ui", {}) if isinstance(self.config, dict) else {})
-        show_users = getattr(ui_cfg, "show_user_list", True) if hasattr(ui_cfg, "show_user_list") else ui_cfg.get("show_user_list", True)
-        if not show_users:
+        if hasattr(ui_cfg, "show_sidebar"):
+            show_sidebar = ui_cfg.show_sidebar
+        elif isinstance(ui_cfg, dict):
+            show_sidebar = ui_cfg.get("show_sidebar", ui_cfg.get("show_user_list", True))
+        else:
+            show_sidebar = True
+        if not show_sidebar:
             try:
                 self.query_one(ServerToolsSidebar).add_class("hidden")
             except Exception:
@@ -113,7 +152,7 @@ class MCPApp(App):
             logo_text = ""
 
         if logo_text.strip():
-            self.renderer.write(f"[bold cyan]{logo_text}[/]")
+            self.renderer.write(logo_text)
 
         self.renderer.write_success("Welcome to the MCP Client!")
         self.renderer.write("Type [bold cyan]/help[/] for a list of commands, or [bold cyan]/tools[/] for available MCP tools.")
@@ -139,6 +178,7 @@ class MCPApp(App):
         except Exception as e:
             self.renderer.write_error(f"Error starting MCP server '{name}': {e}")
         finally:
+            self._update_subtitle()
             try:
                 self.query_one(ServerToolsSidebar).refresh_servers()
             except Exception:
@@ -155,12 +195,9 @@ class MCPApp(App):
         except Exception:
             pass
 
-    def action_toggle_users(self) -> None:
-        """Compatibility action for toggle_users."""
-        self.action_toggle_sidebar()
-
     def _tick_status_bar(self) -> None:
         """Periodic tick to update the status bar clock and MCP telemetry."""
+        self._update_subtitle()
         try:
             self.query_one(StatusBar).refresh_status()
         except Exception:
@@ -188,24 +225,61 @@ class MCPApp(App):
         except Exception:
             pass
 
+    def cancel_active_commands(self) -> int:
+        """Cancels any currently running command/LLM workers and returns the count cancelled."""
+        cancelled = 0
+        for worker in list(self.workers):
+            if worker.group == "commands" and worker.is_running:
+                worker.cancel()
+                cancelled += 1
+        return cancelled
+
+    @work(group="commands", exclusive=False, exit_on_error=False)
+    async def _run_user_command(self, user_input: str) -> None:
+        """Executes a user command or AI prompt in a background Textual worker."""
+        try:
+            await process_command(self, user_input)
+        except asyncio.CancelledError:
+            if hasattr(self, "renderer"):
+                self.renderer.write_warning("Active command cancelled.")
+        except Exception as e:
+            if hasattr(self, "renderer"):
+                self.renderer.write_error(f"Command failed: {escape(str(e))}")
+
     async def on_input_submitted(self, event: Input.Submitted) -> None:
         """Called when the user presses Enter in the input bar."""
+        if event.input.id != "input_bar":
+            return
+
         user_input = event.value
+        event.input.value = ""
 
         if hasattr(event.input, "add_history"):
             event.input.add_history(user_input)
 
-        # Process the command
-        await process_command(self, user_input)
+        stripped = user_input.strip()
+        if not stripped:
+            return
 
-        # Clear the input bar
-        event.input.value = ""
+        if stripped.lower() == "/cancel":
+            count = self.cancel_active_commands()
+            if count:
+                self.renderer.write_warning(f"Cancelling {count} active command(s)...")
+            else:
+                self.renderer.write_info("No active commands to cancel.")
+            return
 
-    async def on_quit(self) -> None:
-        """Called when the app is quitting."""
+        # Dispatch asynchronously so the TUI remains responsive
+        self._run_user_command(user_input)
+
+    async def on_unmount(self) -> None:
+        """Called when the app is unmounted; cleanly shuts down background resources."""
+        if self._shutdown_done:
+            return
+        self._shutdown_done = True
         if hasattr(self, "server_manager"):
             await self.server_manager.stop_all()
+        if hasattr(self, "llm_agent") and hasattr(self.llm_agent, "close"):
+            await self.llm_agent.close()
         if hasattr(self, "scripts"):
             self.scripts.stop_all()
-        if self.connection.connected:
-            await self.connection.disconnect()
